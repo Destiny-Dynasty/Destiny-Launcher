@@ -13,7 +13,8 @@ namespace DestinyLauncher.Services;
 /// Downloads large data packages (the baked map of each world) listed in the modpack manifest's optional
 /// <c>dataPackages</c>. Each package is described by a channel index in a public repository
 /// (<c>raw.githubusercontent.com/&lt;repo&gt;/main/channels/&lt;channel&gt;.json</c>) whose lots are release assets of that
-/// repository. Lots land in <c>&lt;instance&gt;/destinydynasty/mappack/&lt;id&gt;/</c> exactly as published (nothing is unpacked);
+/// repository. Lots land in <c>&lt;game directory&gt;/destinydynasty/mappack/&lt;id&gt;/</c> (the one game directory every edition
+/// shares, so there is a single copy) exactly as published (nothing is unpacked);
 /// <c>indice.json</c> is the channel index byte for byte and is written last, so the game never sees an index that points
 /// at a lot that is missing.
 /// <para>Update order: every new or changed lot is downloaded to <c>&lt;name&gt;.part</c> and verified (size and SHA-256);
@@ -45,11 +46,11 @@ public sealed class DataPackageService
         _retryDelay = retryDelay ?? (attempt => TimeSpan.FromSeconds(2 * attempt));
     }
 
-    /// <summary>The folder of one package inside an instance.</summary>
+    /// <summary>The folder of one package inside a game directory.</summary>
     public static string PackageDirectory(string instance, string id) =>
         Path.Combine(instance, PackagesFolder.Replace('/', Path.DirectorySeparatorChar), id);
 
-    /// <summary>Bytes the installed packages of an instance take on disk (0 if none).</summary>
+    /// <summary>Bytes the installed packages of a game directory take on disk (0 if none).</summary>
     public static long InstalledBytes(string instance)
     {
         var root = Path.Combine(instance, PackagesFolder.Replace('/', Path.DirectorySeparatorChar));
@@ -97,13 +98,15 @@ public sealed class DataPackageService
     }
 
     /// <summary>
-    /// Brings every package of <paramref name="packages"/> up to date inside <paramref name="instance"/>. Packages whose
+    /// Brings every package of <paramref name="packages"/> up to date inside the shared game directory. Packages whose
     /// channel cannot be read (offline, GitHub down) keep what is installed. Throws on the first package that fails
-    /// to update (bad index, bad download after retries, a lot that cannot be replaced); what was installed stays usable.
+    /// to update (bad index, bad download after retries, a lot that cannot be replaced, Minecraft running on that
+    /// directory); what was installed stays usable.
     /// </summary>
-    public async Task<DataPackageSyncResult> SyncAsync(string instance, IReadOnlyList<DataPackageReference> packages,
+    public async Task<DataPackageSyncResult> SyncAsync(IReadOnlyList<DataPackageReference> packages,
         IProgress<(string status, double value)>? progress, CancellationToken token)
     {
+        var instance = _paths.GameDirectory;
         var result = new DataPackageSyncResult();
         foreach (var reference in packages)
         {
@@ -121,6 +124,8 @@ public sealed class DataPackageService
     private async Task<long> ApplyAsync(string instance, DataPackageReference reference, DataPackageIndex index, byte[] body,
         IProgress<(string status, double value)>? progress, CancellationToken token)
     {
+        // Like the pack files: never while a Minecraft is using the shared directory (the game reads these lots).
+        using var gameLock = SharedGameDirectoryLock.Acquire(_paths, "Minecraft está usando la carpeta compartida. Cierra el juego antes de actualizar el mapa.");
         var directory = PackageDirectory(instance, reference.Id);
         var root = Path.GetFullPath(instance);
         if (!Path.GetFullPath(directory).StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))

@@ -21,12 +21,14 @@ public partial class MainWindow : Window
     private readonly PlayerHeadService _playerHeadService;
     private readonly NewsFeedService _newsFeed;
     private readonly DiscordLinkService _discord;
+    private readonly MicrosoftAccountService? _microsoft;
     private readonly bool _previewMode;
     private readonly bool _loadRemoteSkinInPreview;
     private readonly BackgroundVideoController _backgroundVideo;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource _optionalActivity = new();
     private CancellationTokenSource? _manifestCancellation;
+    private CancellationTokenSource? _packCancellation;
     private readonly Dictionary<PackEdition, PackUpdateCheck> _editionChecks = [];
     private LauncherConfig _config;
     private PackUpdateCheck? _manifestCheck;
@@ -63,6 +65,7 @@ public partial class MainWindow : Window
         _playerHeadService = new PlayerHeadService(_paths);
         _newsFeed = new NewsFeedService(_paths);
         _discord = new DiscordLinkService(_paths);
+        _microsoft = SisuExperiment.Enabled ? new MicrosoftAccountService(_paths, file => new ProtectedMicrosoftStorage(file)) : null;
         var exists = File.Exists(_paths.ConfigFile);
         _config = previewMode ? new LauncherConfig { PlayerName = loadRemoteSkinInPreview ? "Shady935" : "", InstallDirectory = _paths.InstallDirectory } : _configService.Load();
         if (dataRoot is not null && !exists) _config.InstallDirectory = _paths.InstallDirectory;
@@ -104,6 +107,11 @@ public partial class MainWindow : Window
             if (_launcherUpdates is not null) _ = CheckLauncherUpdateAsync();
             if (!_previewMode && _discord.IsLinked && await RefreshDiscordAsync() && _requestedStaff) _config.SelectedEdition = PackEdition.DestinyStaff;
             await RefreshManifestAsync();
+            if (_config.RamWasAdjusted)
+            {
+                SetNotice("RAM ajustada", $"La memoria del juego se ha ajustado a {_config.RamGb} GB para no superar el 80 % de la RAM del equipo.", "Gold");
+                _config.RamWasAdjusted = false;
+            }
         };
         TestModeText.Visibility = dataRoot is not null ? Visibility.Visible : Visibility.Collapsed;
         LauncherVersionText.Text = $"v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
@@ -234,6 +242,9 @@ public partial class MainWindow : Window
     {
         if (_closed) return;
         PlayerNameText.Text = string.IsNullOrWhiteSpace(_config.PlayerName) ? "Añadir nombre" : _config.PlayerName;
+        PlayerAccountType.Children.Clear();
+        PlayerAccountType.Children.Add(AccountTypeLabel.Create(!string.IsNullOrEmpty(_config.MicrosoftAccountId)));
+        PlayerAccountType.Visibility = string.IsNullOrWhiteSpace(_config.PlayerName) ? Visibility.Collapsed : Visibility.Visible;
         PlayerNameText.ToolTip = string.IsNullOrWhiteSpace(_config.PlayerName) ? "Elige tu nombre para jugar" : _config.PlayerName;
         PlayerInitial.Text = string.IsNullOrWhiteSpace(_config.PlayerName) ? "D" : _config.PlayerName[..1].ToUpperInvariant();
         RefreshAccountMenu();
@@ -252,7 +263,7 @@ public partial class MainWindow : Window
         DestinyState.Foreground = Brush(_config.SelectedEdition == PackEdition.Destiny ? "GoldBright" : "Muted");
         LiteState.Foreground = Brush(_config.SelectedEdition == PackEdition.DestinyLite ? "GoldBright" : "Muted");
         var installed = Installed(Pack);
-        InstallationPathText.Text = _paths.Instance(Pack.Slug);
+        InstallationPathText.Text = _paths.GameDirectory;
         InstallationPathText.ToolTip = InstallationPathText.Text;
         OpenInstallationFolderButton.IsEnabled = !_busy && Directory.Exists(InstallationPathText.Text);
         OpenInstallationFolderButton.ToolTip = OpenInstallationFolderButton.IsEnabled ? "Abrir carpeta del juego" : "Carpeta aún no creada";
@@ -334,6 +345,7 @@ public partial class MainWindow : Window
             _editionChecks[edition] = check;
             _config.MinecraftVersion = check.Manifest.MinecraftVersion;
             _config.FabricLoaderVersion = check.Manifest.FabricLoaderVersion;
+
             pack.JavaVersion = check.Manifest.JavaVersion;
             _log.Info($"Manifest ready for {pack.Slug}: {check.Manifest.Version}");
         }
@@ -383,19 +395,24 @@ public partial class MainWindow : Window
             try { CreateDesktopShortcut(_config.SelectedEdition); SetNotice("Acceso directo creado", "", "Success"); }
             catch (Exception ex) { _log.Error("Could not create desktop shortcut", ex); SetNotice("No se pudo crear el acceso directo", GetFriendlyError(ex), "Error"); }
         });
-        Add("Ver capturas", (_, _) => OpenScreenshots(), Directory.Exists(_paths.Instance(Pack.Slug)));
+        Add("Ver capturas", (_, _) => OpenScreenshots(), Directory.Exists(_paths.GameDirectory));
         Add("Buscar actualizaciones", async (_, _) => await RefreshManifestAsync(manual: true), !_checkingManifest);
         menu.Items.Add(new Separator { Background = Brush("Line"), Margin = new Thickness(8, 4, 8, 4) });
         Add("Reparar modpack", Repair_Click, !_checkingManifest && Directory.Exists(_paths.Instance(Pack.Slug)));
+        Add("Abrir configuración de este perfil", (_, _) =>
+        {
+            try { OpenDirectory(_paths.ProfileConfigDirectory(Pack.Slug)); }
+            catch (Exception ex) { SetNotice("No se pudo abrir la configuración", GetFriendlyError(ex), "Error"); }
+        }, Directory.Exists(_paths.ProfileConfigDirectory(Pack.Slug)));
         GameOptionsButton.ContextMenu = menu;
     }
 
     private void OpenScreenshots()
     {
-        if (_busy || !Directory.Exists(_paths.Instance(Pack.Slug))) return;
+        if (_busy || !Directory.Exists(_paths.GameDirectory)) return;
         try
         {
-            var screenshots = Path.Combine(_paths.Instance(Pack.Slug), "screenshots");
+            var screenshots = Path.Combine(_paths.GameDirectory, "screenshots");
             Directory.CreateDirectory(screenshots); OpenDirectory(screenshots);
         }
         catch (Exception ex) { SetNotice("No se pudieron abrir las capturas", GetFriendlyError(ex), "Error"); }
@@ -415,9 +432,15 @@ public partial class MainWindow : Window
             var pack = Pack;
             var initialInstall = string.IsNullOrEmpty(Installed(pack));
             var manifest = await _manifestUpdater.ReadManifestAsync(pack, _lifetime.Token);
-            await _manifestUpdater.RepairAsync(pack, manifest, dialog.Prompt.RemoveThirdPartyMods.IsChecked == true,
-                new Progress<(string status, double value)>(SetProgress), _lifetime.Token);
-            if (initialInstall) await MinecraftService.InitializeNewInstanceAsync(_paths.Instance(pack.Slug), _lifetime.Token);
+            using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token))
+            {
+                _packCancellation = cancellation;
+                CancelDownloadButton.IsEnabled = true;
+                try { await _manifestUpdater.RepairAsync(pack, manifest, dialog.Prompt.RemoveThirdPartyMods.IsChecked == true,
+                    new Progress<(string status, double value)>(SetProgress), cancellation.Token); }
+                finally { _packCancellation = null; CancelDownloadButton.Visibility = Visibility.Collapsed; }
+            }
+            if (initialInstall) await MinecraftService.InitializeNewInstanceAsync(_paths.GameDirectory, _lifetime.Token);
             _configService.SaveInstalled(pack.Slug, manifest.Version, manifest.JavaVersion);
             RegisterCurrentInstances();
             _config.MinecraftVersion = manifest.MinecraftVersion; _config.FabricLoaderVersion = manifest.FabricLoaderVersion; pack.JavaVersion = manifest.JavaVersion;
@@ -425,6 +448,7 @@ public partial class MainWindow : Window
             _editionChecks[_config.SelectedEdition] = _manifestCheck; _manifestError = null;
             _configService.Save(_config); success = true;
         }
+        catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested) { error = "La descarga se canceló. Puedes volver a intentarlo."; }
         catch (Exception ex) { error = ex is InvalidDataException ? ex.Message : GetFriendlyError(ex); _log.Error("Pack repair failed", ex); }
         finally
         {
@@ -451,6 +475,8 @@ public partial class MainWindow : Window
         SetBusy(true, "Consultando versión");
         string finalStatus = "Partida terminada";
         string finalDetail = "Minecraft se ha cerrado. Puedes volver a jugar cuando quieras.";
+        ProfileConfigurationAccessException? fileAccessError = null;
+        var gameStarted = false;
         try
         {
             var progress = new Progress<(string status, double value)>(SetProgress);
@@ -477,9 +503,15 @@ public partial class MainWindow : Window
                 manifestCheck = await _manifestUpdater.PrepareForPlayAsync(pack, manifestCheck.Manifest, installedVersion, progress, _lifetime.Token);
                 if (installedVersion != manifestCheck.Manifest.Version || manifestCheck.HasChanges)
                 {
-                    await _manifestUpdater.ApplyAsync(pack, manifestCheck, progress, _lifetime.Token);
+                    using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token))
+                    {
+                        _packCancellation = cancellation;
+                        CancelDownloadButton.IsEnabled = true;
+                        try { await _manifestUpdater.ApplyAsync(pack, manifestCheck, progress, cancellation.Token); }
+                        finally { _packCancellation = null; CancelDownloadButton.Visibility = Visibility.Collapsed; }
+                    }
                     if (string.IsNullOrWhiteSpace(installedVersion))
-                        await MinecraftService.InitializeNewInstanceAsync(_paths.Instance(pack.Slug), _lifetime.Token);
+                        await MinecraftService.InitializeNewInstanceAsync(_paths.GameDirectory, _lifetime.Token);
                     _configService.SaveInstalled(pack.Slug, manifestCheck.Manifest.Version, manifestCheck.Manifest.JavaVersion);
                     RegisterCurrentInstances();
                     // A completed update must not keep the old 'changes pending' presentation.
@@ -488,6 +520,7 @@ public partial class MainWindow : Window
                 _editionChecks[_config.SelectedEdition] = _manifestCheck;
                 _config.MinecraftVersion = manifestCheck.Manifest.MinecraftVersion;
                 _config.FabricLoaderVersion = manifestCheck.Manifest.FabricLoaderVersion;
+
                 pack.JavaVersion = manifestCheck.Manifest.JavaVersion;
                 _configService.SaveInstalled(pack.Slug, manifestCheck.Manifest.Version, pack.JavaVersion);
                 _configService.Save(_config);
@@ -497,11 +530,25 @@ public partial class MainWindow : Window
             if (manifestCheck is null) pack.JavaVersion = _configService.InstalledJavaVersion(pack.Slug);
             var mapProblem = await DownloadMapAsync(pack, dataPackages, progress);
             if (mapProblem is not null) finalDetail += " " + mapProblem;
-            using var session = await _minecraft.PrepareAndLaunchAsync(_config, pack, progress, _lifetime.Token);
+
+            CmlLib.Core.Auth.MSession? premiumSession = null;
+            if (!string.IsNullOrEmpty(_config.MicrosoftAccountId))
+            {
+                if (_microsoft is null) throw new InvalidOperationException("El inicio de sesión con Microsoft no está disponible en esta versión.");
+                try { premiumSession = await _microsoft.RefreshAsync(_config.MicrosoftAccountId, new Progress<string>(text => SetNotice(text, "", "Gold")), _lifetime.Token); }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
+                catch (Exception error) { throw new InvalidOperationException(MicrosoftAccountService.FriendlyError(error)); }
+                _config.PlayerName = premiumSession.Username!;
+                Refresh();
+            }
+            using var session = await _minecraft.PrepareAndLaunchAsync(_config, pack, progress, _lifetime.Token, premiumSession);
+            gameStarted = true;
             // A settings write failure after a successful start must never abandon the game
             // handle or leave the launcher visible for the rest of the session.
             TrySaveConfig();
-            var exitCode = await FollowGameProcessAsync(session.Process);
+            int exitCode;
+            try { exitCode = await FollowGameProcessAsync(session.Process); }
+            finally { await session.CompleteAsync(); }
             if (exitCode != 0)
             {
                 _operationFailed = true;
@@ -517,12 +564,18 @@ public partial class MainWindow : Window
                 }
             }
         }
+        catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
+        {
+            finalStatus = "Descarga cancelada";
+            finalDetail = "Puedes volver a intentarlo cuando quieras.";
+        }
         catch (Exception ex)
         {
             _operationFailed = true;
             finalStatus = "No se pudo completar la operación";
             finalDetail = GetFriendlyError(ex);
             _log.Error("Launcher operation failed", ex);
+            if (!gameStarted && ex is ProfileConfigurationAccessException access) fileAccessError = access;
         }
         finally
         {
@@ -533,6 +586,7 @@ public partial class MainWindow : Window
                 SetNotice(finalStatus, finalDetail, _operationFailed ? "Error" : "Success", animate: true);
             }
         }
+        if (!_closed && fileAccessError is not null) ShowFileAccessFailure(fileAccessError);
     }
 
     /// <summary>
@@ -545,7 +599,7 @@ public partial class MainWindow : Window
         if (packages is not { Count: > 0 } || !_config.DownloadsMap(_config.SelectedEdition)) return null;
         try
         {
-            await _dataPackages.SyncAsync(_paths.Instance(pack.Slug), packages, progress, _lifetime.Token);
+            await _dataPackages.SyncAsync(packages, progress, _lifetime.Token);
             return null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
@@ -609,6 +663,9 @@ public partial class MainWindow : Window
 
     internal static string GetFriendlyError(Exception ex) => ex switch
     {
+        ProfileConfigurationConflictException => ex.Message,
+        ProfileConfigurationAccessException => ex.Message,
+        InsufficientStorageException => ex.Message,
         JavaRuntimeException => ex.Message,
         HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } => "El modpack no está disponible en el servidor. Vuelve a comprobarlo más tarde.",
         HttpRequestException => "No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
@@ -638,7 +695,7 @@ public partial class MainWindow : Window
         RetryCheckButton.Visibility = Visibility.Collapsed;
         Progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsIndeterminate = true;
-        OpenInstallationFolderButton.IsEnabled = !busy && Directory.Exists(_paths.Instance(Pack.Slug));
+        OpenInstallationFolderButton.IsEnabled = !busy && Directory.Exists(_paths.GameDirectory);
         GameOptionsButton.IsEnabled = !busy && !_checkingManifest;
         if (busy)
         {
@@ -651,6 +708,9 @@ public partial class MainWindow : Window
     private void SetProgress((string status, double value) update)
     {
         if (_closed || _gameRunning || (!_busy && !_checkingManifest)) return;
+        if (_packCancellation?.IsCancellationRequested == true) return;
+        var downloading = update.status.StartsWith("Descargando modpack ·", StringComparison.Ordinal) || update.status.StartsWith("Descargando mods ·", StringComparison.Ordinal);
+        CancelDownloadButton.Visibility = downloading && _packCancellation is { IsCancellationRequested: false } ? Visibility.Visible : Visibility.Collapsed;
         SetNotice(LauncherPresentation.ProgressStatus(update.status), "", "Gold");
         // Backend values combine different phases. Only show determinate progress when a real
         // file count or Minecraft byte ratio is available; never present a fabricated overall %.
@@ -658,6 +718,13 @@ public partial class MainWindow : Window
         Progress.IsIndeterminate = progress is null;
         if (progress is double value) UiMotion.UpdateProgress(Progress, value);
         if (_busy) PrimaryLabel.Text = LauncherPresentation.ProgressAction(update.status);
+    }
+
+    private void CancelDownload_Click(object sender, RoutedEventArgs e)
+    {
+        CancelDownloadButton.IsEnabled = false;
+        _packCancellation?.Cancel();
+        SetNotice("Cancelando descarga…", "", "Gold");
     }
 
     private Brush Brush(string key) => (Brush)FindResource(key);
@@ -681,29 +748,39 @@ public partial class MainWindow : Window
     private void Profile_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
-        if (_config.MultiAccountEnabled)
+        if (_config.MultiAccountEnabled || (_microsoft is not null && !string.IsNullOrEmpty(_config.MicrosoftAccountId)))
         {
             RefreshAccountMenu();
             ProfileButton.ContextMenu.IsOpen = true;
             return;
         }
-        var dialog = new ProfileDialog(_config.PlayerName) { Owner = this };
-        if (dialog.ShowDialog() != true) return;
+        EditOfflineProfile();
+    }
+
+    private void EditOfflineProfile()
+    {
+        var dialog = new ProfileDialog(string.IsNullOrEmpty(_config.MicrosoftAccountId) ? _config.PlayerName : _config.Accounts.FirstOrDefault() ?? "", _microsoft is not null) { Owner = this };
+        var accepted = dialog.ShowDialog();
+        if (dialog.MicrosoftLoginRequested) { SignInMicrosoft(); return; }
+        if (accepted != true) return;
         var previousName = _config.PlayerName;
+        var previousMicrosoft = _config.MicrosoftAccountId;
         var previousAccounts = _config.Accounts.ToList();
-        _config.Accounts.RemoveAll(n => n.Equals(previousName, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(previousMicrosoft)) _config.Accounts.RemoveAll(n => n.Equals(previousName, StringComparison.OrdinalIgnoreCase));
+        _config.MicrosoftAccountId = "";
         _config.PlayerName = dialog.PlayerName;
         _config.NormalizeAccounts();
-        if (!_previewMode && !TrySaveConfig()) { _config.PlayerName = previousName; _config.Accounts = previousAccounts; return; }
+        if (!_previewMode && !TrySaveConfig()) { _config.PlayerName = previousName; _config.MicrosoftAccountId = previousMicrosoft; _config.Accounts = previousAccounts; return; }
         Refresh();
     }
 
     private void RefreshAccountMenu()
     {
-        ProfileActionGlyph.Data = _config.MultiAccountEnabled ? Geometry.Parse("M3 6l5 5 5-5") : IconGlyphs.Edit;
-        ProfileButton.ToolTip = _config.MultiAccountEnabled ? "Cambiar cuenta" : "Editar nombre de jugador";
+        var menuEnabled = _config.MultiAccountEnabled || (_microsoft is not null && !string.IsNullOrEmpty(_config.MicrosoftAccountId));
+        ProfileActionGlyph.Data = menuEnabled ? Geometry.Parse("M3 6l5 5 5-5") : IconGlyphs.Edit;
+        ProfileButton.ToolTip = menuEnabled ? "Cambiar cuenta" : "Editar nombre de jugador";
         System.Windows.Automation.AutomationProperties.SetName(ProfileButton, (string)ProfileButton.ToolTip);
-        if (!_config.MultiAccountEnabled) { ProfileButton.ContextMenu = null; return; }
+        if (!menuEnabled) { ProfileButton.ContextMenu = null; return; }
         var menu = new ContextMenu { Style = (Style)FindResource("AccountMenu"), PlacementTarget = ProfileButton,
             Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         foreach (var name in _config.Accounts)
@@ -711,18 +788,42 @@ public partial class MainWindow : Window
             var identity = new AccountIdentity { DataContext = name };
             if (!_previewMode || _loadRemoteSkinInPreview) identity.SetValue(AccountIdentity.HeadServiceProperty, _playerHeadService);
             var item = new MenuItem { Header = identity, Style = (Style)FindResource("AccountMenuItem"),
-                IsCheckable = true, IsChecked = name.Equals(_config.PlayerName, StringComparison.OrdinalIgnoreCase) };
+                IsCheckable = true, IsChecked = string.IsNullOrEmpty(_config.MicrosoftAccountId) && name.Equals(_config.PlayerName, StringComparison.OrdinalIgnoreCase) };
             System.Windows.Automation.AutomationProperties.SetName(item, name);
             item.Click += (_, _) => SetActiveAccount(name);
             menu.Items.Add(item);
+        }
+        if (_microsoft is not null)
+        {
+            foreach (var profile in MicrosoftProfiles())
+            {
+                var identity = new AccountIdentity { DataContext = new AccountRow(profile.Username, profile.Id) };
+                if (!_previewMode) identity.SetValue(AccountIdentity.HeadServiceProperty, _playerHeadService);
+                var item = new MenuItem { Header = identity, Style = (Style)FindResource("AccountMenuItem"), IsCheckable = true,
+                    IsChecked = profile.Id.Equals(_config.MicrosoftAccountId, StringComparison.OrdinalIgnoreCase) };
+                item.Click += (_, _) => SelectMicrosoft(profile);
+                menu.Items.Add(item);
+            }
+            if (!_config.MultiAccountEnabled)
+            {
+                var addMicrosoft = new MenuItem { Header = "Añadir cuenta de Microsoft", Style = (Style)FindResource("AccountMenuItem") };
+                addMicrosoft.Click += (_, _) => SignInMicrosoft(); menu.Items.Add(addMicrosoft);
+            }
+            if (!string.IsNullOrEmpty(_config.MicrosoftAccountId))
+            {
+                var signOut = new MenuItem { Header = "Cerrar sesión de Microsoft", Style = (Style)FindResource("AccountMenuItem") };
+                signOut.Click += (_, _) => SignOutMicrosoft(); menu.Items.Add(signOut);
+            }
         }
         if (menu.Items.Count > 0) menu.Items.Add(new Separator { Background = Brush("Line"), Margin = new Thickness(8, 4, 8, 4) });
         var manage = new MenuItem { Header = "Gestionar cuentas", Style = (Style)FindResource("AccountMenuItem") };
         manage.Click += (_, _) =>
         {
             if (_busy) return;
-            var dialog = new AccountsDialog(_config.Accounts, _config.PlayerName, SaveAccounts,
-                !_previewMode || _loadRemoteSkinInPreview ? _playerHeadService : null) { Owner = this };
+            if (!_config.MultiAccountEnabled) { EditOfflineProfile(); return; }
+            var dialog = new AccountsDialog(_config.Accounts, _config.PlayerName, SaveManagedAccounts,
+                !_previewMode || _loadRemoteSkinInPreview ? _playerHeadService : null, MicrosoftProfiles(), _config.MicrosoftAccountId,
+                _microsoft is not null ? SignInMicrosoftForManager : null, DiscardLinkedMicrosoft) { Owner = this };
             dialog.ShowDialog();
         };
         menu.Items.Add(manage);
@@ -731,10 +832,11 @@ public partial class MainWindow : Window
 
     internal bool SetActiveAccount(string name)
     {
-        if (_busy || !_config.MultiAccountEnabled || !_config.Accounts.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
+        if (_busy || (!_config.MultiAccountEnabled && (_microsoft is null || string.IsNullOrEmpty(_config.MicrosoftAccountId))) || !_config.Accounts.Contains(name, StringComparer.OrdinalIgnoreCase)) return false;
         var previous = _config.PlayerName;
+        var previousMicrosoft = _config.MicrosoftAccountId; _config.MicrosoftAccountId = "";
         _config.PlayerName = _config.Accounts.First(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (!_previewMode && !TrySaveConfig()) { _config.PlayerName = previous; return false; }
+        if (!_previewMode && !TrySaveConfig()) { _config.PlayerName = previous; _config.MicrosoftAccountId = previousMicrosoft; return false; }
         Refresh(); return true;
     }
 
@@ -743,7 +845,7 @@ public partial class MainWindow : Window
         if (_busy || !_config.MultiAccountEnabled) return false;
         var previousNames = _config.Accounts; var previousActive = _config.PlayerName;
         _config.Accounts = names.Where(LauncherConfig.ValidPlayerName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (!_config.Accounts.Contains(_config.PlayerName, StringComparer.OrdinalIgnoreCase)) _config.PlayerName = _config.Accounts.FirstOrDefault() ?? "";
+        if (string.IsNullOrEmpty(_config.MicrosoftAccountId) && !_config.Accounts.Contains(_config.PlayerName, StringComparer.OrdinalIgnoreCase)) _config.PlayerName = _config.Accounts.FirstOrDefault() ?? "";
         if (!_previewMode && !TrySaveConfig()) { _config.Accounts = previousNames; _config.PlayerName = previousActive; return false; }
         Refresh(); return true;
     }
@@ -788,7 +890,7 @@ public partial class MainWindow : Window
     private void OpenInstallationFolder_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
-        var folder = _paths.Instance(Pack.Slug);
+        var folder = _paths.GameDirectory;
         if (!Directory.Exists(folder)) { Refresh(); return; }
         try { OpenDirectory(folder); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -832,7 +934,7 @@ public partial class MainWindow : Window
     {
         if (_busy || SettingsPageHost.Visibility == Visibility.Visible) return;
         var page = new SettingsPage(_config, ManageDiscordAsync, () => DiscordStatus, () => _discord.IsLinked,
-            () => DataPackageService.InstalledBytes(_paths.Instance(Pack.Slug))) { SaveRequested = SaveSettingsAsync };
+            () => DataPackageService.InstalledBytes(_paths.GameDirectory)) { SaveRequested = SaveSettingsAsync };
         page.BackRequested += ShowHomePage;
         HomeView.Visibility = Visibility.Collapsed;
         InstallationView.Visibility = Visibility.Collapsed;
@@ -929,6 +1031,10 @@ public partial class MainWindow : Window
         _playerHeadService.Dispose();
         _newsFeed.Dispose();
         _launcherUpdates?.Dispose();
+        PlayerHead.Source = null;
+        _playerHeadLoadTask = null;
+        News.SetSlides([]);
+        _editionChecks.Clear(); _manifestCheck = null;
         base.OnClosed(e);
     }
 

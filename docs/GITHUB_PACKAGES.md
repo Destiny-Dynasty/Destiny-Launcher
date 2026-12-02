@@ -31,7 +31,9 @@ El manifiesto puede llevar un campo opcional `dataPackages` (sin subir `schemaVe
 
 Al pulsar Jugar, después de aplicar el modpack y antes de preparar Minecraft, `DataPackageService` lee
 `raw.githubusercontent.com/<repository>/main/channels/<channel>.json` (con ETag y caché, como los mods flotantes) y deja el paquete en
-`<instancia>/destinydynasty/mappack/<id>/`, sin descomprimir nada. El índice del canal:
+`<carpeta del juego>/destinydynasty/mappack/<id>/`, sin descomprimir nada: la carpeta de juego compartida por todas las variantes, así
+que hay una sola copia. Como los archivos del pack, no se toca con un Minecraft abierto en esa carpeta (`SharedGameDirectoryLock`).
+En Linux se baja igual al jugar (`LinuxLauncherService`). El índice del canal:
 
 ```json
 { "schemaVersion": 1, "id": "map-voiomu", "kind": "map", "version": "2026.12.02-1",
@@ -53,8 +55,8 @@ garantiza (mismo nombre, tamaño y SHA-256) no se vuelve a bajar ni a calcular. 
 
 El mapa nunca impide jugar: un fallo se registra, se avisa («Mapa sin actualizar») y el juego genera lo que falte. Sin conexión se
 queda lo instalado. Se desactiva por variante en Ajustes, «Descargar el mapa del mundo»: encendido de serie en Destiny y Staff,
-apagado en Lite (`DownloadMapPackages` en `launcher.json`; sin entrada, el valor de serie). Reparar no lo toca; desinstalar con
-«borrar instalaciones» se lleva la carpeta de la instancia entera.
+apagado en Lite (`DownloadMapPackages` en `launcher.json`; sin entrada, el valor de serie). Reparar no lo toca, y desinstalar una
+variante tampoco: es de la carpeta compartida, como las partidas.
 
 ## Pruebas aisladas
 

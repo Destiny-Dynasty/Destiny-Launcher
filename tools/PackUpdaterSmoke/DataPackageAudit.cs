@@ -20,7 +20,7 @@ internal static class DataPackageAudit
         var paths = new LauncherPaths(Path.Combine(root, Guid.NewGuid().ToString("N"))); paths.Ensure();
         var handler = new AssetsHandler();
         var service = new DataPackageService(paths, new AppLogger(paths), new HttpClient(handler), _ => TimeSpan.Zero);
-        var instance = paths.Instance("destiny");
+        var instance = paths.GameDirectory;
         var reference = new DataPackageReference { Id = "map-voiomu", Repository = Repository, Channel = "map-voiomu" };
         var packages = new[] { reference };
         var directory = DataPackageService.PackageDirectory(instance, reference.Id);
@@ -40,7 +40,7 @@ internal static class DataPackageAudit
         // 1. First install: every lot, verified; the index is the channel byte for byte.
         handler.Publish("v1", ("lote-0-0.zip", "a1"), ("lote-0-1.zip", "b1"), ("lote-1-0.zip", "c1"));
         var progress = new List<string>();
-        var first = await service.SyncAsync(instance, packages, new Recorder(progress), token);
+        var first = await service.SyncAsync(packages, new Recorder(progress), token);
         Check(first.Updated.Single().Version == "v1" && Read("lote-0-0.zip") == "a1" && Read("lote-1-0.zip") == "c1", "Initial install downloads every lot");
         Check(File.ReadAllBytes(index).SequenceEqual(handler.Channel), "indice.json is the channel byte for byte");
         Check(NoParts() && handler.LotRequests == 3, "No .part files are left and each lot is requested once");
@@ -51,7 +51,7 @@ internal static class DataPackageAudit
 
         // 2. Same channel: 304 with the cached ETag, nothing downloaded or rewritten.
         handler.LotRequests = 0;
-        await service.SyncAsync(instance, packages, null, token);
+        await service.SyncAsync(packages, null, token);
         Check(handler.LastIfNoneMatch == "\"v1-1\"" && handler.NotModified == 1 && handler.LotRequests == 0, "An unchanged channel answers 304 and downloads nothing");
         Check(Read("lote-0-1.zip") == "b1" && File.ReadAllBytes(index).SequenceEqual(handler.Channel), "A no-op keeps the lots and the index");
 
@@ -61,7 +61,7 @@ internal static class DataPackageAudit
         File.WriteAllText(Path.Combine(directory, "lote-9-9.zip.part"), "left from a cut");
         handler.LotRequests = 0;
         handler.Publish("v2", ("lote-0-0.zip", "a2"), ("lote-0-1.zip", "b1"), ("lote--3-12.zip", "d2"));
-        await service.SyncAsync(instance, packages, null, token);
+        await service.SyncAsync(packages, null, token);
         Check(Read("lote-0-0.zip") == "a2" && Read("lote--3-12.zip") == "d2" && handler.LotRequests == 2, "Only changed and new lots are downloaded");
         Check(!File.Exists(Path.Combine(directory, "lote-1-0.zip")), "A lot that left the index is deleted");
         Check(File.Exists(Path.Combine(directory, "notas.txt")) && NoParts(), "Non-lot files are kept and stale .part files are removed");
@@ -72,7 +72,7 @@ internal static class DataPackageAudit
         handler.LotRequests = 0;
         handler.Publish("v3", ("lote-0-0.zip", "a3"), ("lote-0-1.zip", "b1"), ("lote--3-12.zip", "d2"));
         handler.Corrupt = "lote-0-0.zip";
-        await Reject<InvalidDataException>(() => service.SyncAsync(instance, packages, null, token), "A corrupt lot fails the map update");
+        await Reject<InvalidDataException>(() => service.SyncAsync(packages, null, token), "A corrupt lot fails the map update");
         Check(handler.LotRequests == 3 && Read("lote-0-0.zip") == "a2" && File.ReadAllBytes(index).SequenceEqual(before) && NoParts(),
             "After three attempts the old lot and the old index stay, with no .part left");
         handler.Corrupt = null;
@@ -80,12 +80,12 @@ internal static class DataPackageAudit
         // 5. A transient error is retried.
         handler.LotRequests = 0;
         handler.FailOnce = "lote-0-0.zip";
-        await service.SyncAsync(instance, packages, null, token);
+        await service.SyncAsync(packages, null, token);
         Check(handler.LotRequests == 2 && Read("lote-0-0.zip") == "a3", "A transient error is retried and the lot is installed");
 
         // 6. Offline: the installed copy stays and the package is reported as skipped.
         handler.Offline = true;
-        var offline = await service.SyncAsync(instance, packages, null, token);
+        var offline = await service.SyncAsync(packages, null, token);
         Check(offline.Skipped.SequenceEqual(["map-voiomu"]) && Read("lote-0-0.zip") == "a3", "Offline keeps what is installed");
         handler.Offline = false;
 
@@ -107,35 +107,48 @@ internal static class DataPackageAudit
         {
             handler.LotRequests = 0;
             handler.Publish("v4", mutate, ("lote-0-0.zip", "a4"));
-            await Reject<InvalidDataException>(() => service.SyncAsync(instance, packages, null, token), "Rejects an index with " + label);
+            await Reject<InvalidDataException>(() => service.SyncAsync(packages, null, token), "Rejects an index with " + label);
             Check(handler.LotRequests == 0 && File.ReadAllBytes(index).SequenceEqual(before), "Nothing changes for an index with " + label);
         }
-        await Reject<InvalidDataException>(() => service.SyncAsync(instance,
+        await Reject<InvalidDataException>(() => service.SyncAsync(
             [new DataPackageReference { Id = "../fuera", Repository = Repository, Channel = "map-voiomu" }], null, token), "Rejects a package id that leaves mappack");
 
         // 8. A lot that the game holds open without sharing delete cannot be replaced: the update fails, nothing moves, and the
         // next run (with the file free) finishes it.
         handler.Publish("v5", ("lote-0-0.zip", "a5"), ("lote-0-1.zip", "b5"), ("lote--3-12.zip", "d2"));
         before = File.ReadAllBytes(index);
-        using (new FileStream(Path.Combine(directory, "lote-0-0.zip"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        // Share modes only lock files on Windows; on Linux an open file can always be renamed or replaced.
+        if (OperatingSystem.IsWindows())
         {
-            // Windows answers «access denied» (UnauthorizedAccessException) or a sharing violation (IOException).
-            try { await service.SyncAsync(instance, packages, null, token); throw new Exception("Expected a locked lot to fail the update"); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { checks.Add("A locked lot fails the update"); }
+            using (new FileStream(Path.Combine(directory, "lote-0-0.zip"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                // Windows answers «access denied» (UnauthorizedAccessException) or a sharing violation (IOException).
+                try { await service.SyncAsync(packages, null, token); throw new Exception("Expected a locked lot to fail the update"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { checks.Add("A locked lot fails the update"); }
+            }
+            Check(File.ReadAllBytes(index).SequenceEqual(before) && Read("lote-0-0.zip") == "a3", "With a locked lot the old index and lot stay");
         }
-        Check(File.ReadAllBytes(index).SequenceEqual(before) && Read("lote-0-0.zip") == "a3", "With a locked lot the old index and lot stay");
-        await service.SyncAsync(instance, packages, null, token);
+        await service.SyncAsync(packages, null, token);
         Check(Read("lote-0-0.zip") == "a5" && Read("lote-0-1.zip") == "b5" && NoParts(), "The next run completes the update");
         // Opened the way the game will open it (sharing read and delete), a lot can be replaced while it is open.
         handler.Publish("v6", ("lote-0-0.zip", "a6"), ("lote-0-1.zip", "b5"), ("lote--3-12.zip", "d2"));
         using (new FileStream(Path.Combine(directory, "lote-0-0.zip"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
-            await service.SyncAsync(instance, packages, null, token);
+            await service.SyncAsync(packages, null, token);
         Check(Read("lote-0-0.zip") == "a6", "A lot opened with FileShare.Read | Delete is replaced");
+
+        // 8b. Never while a Minecraft holds the shared game directory: nothing is touched.
+        handler.Publish("v7", ("lote-0-0.zip", "a7"), ("lote-0-1.zip", "b5"), ("lote--3-12.zip", "d2"));
+        before = File.ReadAllBytes(index);
+        using (SharedGameDirectoryLock.Acquire(paths, "busy"))
+            await Reject<InvalidOperationException>(() => service.SyncAsync(packages, null, token), "A running game on the shared directory stops the map update");
+        Check(File.ReadAllBytes(index).SequenceEqual(before) && Read("lote-0-0.zip") == "a6", "With the game running nothing changes");
+        await service.SyncAsync(packages, null, token);
+        Check(Read("lote-0-0.zip") == "a7", "After the game closes the update goes through");
 
         // 9. A lot already on disk that the installed index does not know (a cut run) is hashed instead of downloaded.
         File.Delete(index);
         handler.LotRequests = 0;
-        await service.SyncAsync(instance, packages, null, token);
+        await service.SyncAsync(packages, null, token);
         Check(handler.LotRequests == 0 && File.Exists(index), "Verified lots on disk are reused without an index");
 
         // 10. The per-edition setting and the manifest field.

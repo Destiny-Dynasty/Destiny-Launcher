@@ -26,8 +26,9 @@ public sealed class LauncherConfig
 {
     public const string DefaultJavaArguments = "-XX:+UseG1GC -XX:MaxGCPauseMillis=200";
     public string PlayerName { get; set; } = "";
+    public string MicrosoftAccountId { get; set; } = "";
     public bool MultiAccountEnabled { get; set; }
-    public bool AutoJoinServer { get; set; } = true;
+    public bool AutoJoinServer { get; set; } = false;
     public GameWindowMode WindowMode { get; set; } = GameWindowMode.Windowed;
     public int GameWidth { get; set; } = 1280;
     public int GameHeight { get; set; } = 720;
@@ -36,7 +37,7 @@ public sealed class LauncherConfig
     public void NormalizeAccounts()
     {
         Accounts = (Accounts ?? []).Select(n => n?.Trim() ?? "").Where(ValidPlayerName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (ValidPlayerName(PlayerName) && !Accounts.Contains(PlayerName, StringComparer.OrdinalIgnoreCase)) Accounts.Add(PlayerName);
+        if (string.IsNullOrEmpty(MicrosoftAccountId) && ValidPlayerName(PlayerName) && !Accounts.Contains(PlayerName, StringComparer.OrdinalIgnoreCase)) Accounts.Add(PlayerName);
         if (MultiAccountEnabled && !ValidPlayerName(PlayerName)) PlayerName = Accounts.FirstOrDefault() ?? "";
     }
     public PackEdition SelectedEdition { get; set; } = PackEdition.Destiny;
@@ -46,9 +47,11 @@ public sealed class LauncherConfig
     public Dictionary<PackEdition, bool> DownloadMapPackages { get; set; } = [];
     public bool DownloadsMap(PackEdition edition) =>
         DownloadMapPackages is not null && DownloadMapPackages.TryGetValue(edition, out var value) ? value : edition != PackEdition.DestinyLite;
-    public int RamGb { get; set; } = 8;
+    public int RamGb { get; set; } = DestinyLauncher.Services.MemoryPolicy.System.DefaultGb;
+    [JsonIgnore]
+    public bool RamWasAdjusted { get; set; }
     public string JavaArguments { get; set; } = DefaultJavaArguments;
-    public string InstallDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft", "versions", "DestinyDynasty");
+    public string InstallDirectory { get; set; } = DestinyLauncher.Services.LauncherPaths.DefaultInstallDirectory;
     [JsonIgnore]
     public string MinecraftVersion { get; set; } = "1.20.1";
     [JsonIgnore]

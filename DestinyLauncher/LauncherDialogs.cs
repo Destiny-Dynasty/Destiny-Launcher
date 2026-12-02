@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -25,13 +25,16 @@ internal static class DialogChrome
         owner.ShowInTaskbar = false;
         owner.UseLayoutRounding = true;
         WindowChrome.SetWindowChrome(owner, new WindowChrome { CaptionHeight = 48, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
-        var frame = new Border { Background = owner.Background, BorderBrush = (Brush)Application.Current.FindResource("GoldDim"), BorderThickness = new Thickness(1) };
+        var frame = new Border { CornerRadius = new CornerRadius(14), Background = new LinearGradientBrush(Color.FromRgb(39, 36, 29), Color.FromRgb(17, 18, 16), 65), BorderBrush = (Brush)Application.Current.FindResource("GoldDim"), BorderThickness = new Thickness(1) };
+        var surface = new Grid();
+        var grain = new Border { Opacity = .075, IsHitTestVisible = false, Background = new ImageBrush(new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/obsidian-texture.png"))) { Stretch = Stretch.UniformToFill } };
+        surface.Children.Add(grain);
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var bar = new Grid { Background = (Brush)Application.Current.FindResource("Panel") };
+        var bar = new Grid { Background = Brushes.Transparent };
         bar.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Georgia"), FontSize = 18, Margin = new Thickness(24, 0, 55, 0), VerticalAlignment = VerticalAlignment.Center });
-        var close = new Button { Style = (Style)Application.Current.FindResource("CloseControl"), Content = "×", FontSize = 20, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Cerrar" };
+        var close = new Button { Style = (Style)Application.Current.FindResource("CloseControl"), Content = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L14,14 M14,0 L0,14"), Stroke = ProfileDialog.ResourceBrush("Muted"), StrokeThickness = 1.4, Width = 14, Height = 14, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }, Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Cerrar" };
         AutomationProperties.SetName(close, "Cerrar diálogo");
         WindowChrome.SetIsHitTestVisibleInChrome(close, true);
         close.Click += (_, _) => owner.Close();
@@ -39,7 +42,13 @@ internal static class DialogChrome
         layout.Children.Add(bar);
         Grid.SetRow(body, 1);
         layout.Children.Add(body);
-        frame.Child = layout;
+        surface.Children.Add(layout);
+        surface.SizeChanged += (_, _) => surface.Clip = new RectangleGeometry(new Rect(0, 0, surface.ActualWidth, surface.ActualHeight), 13, 13);
+        frame.Child = surface;
+        DialogWindowCorners.Attach(owner);
+        DialogBackdrop.Attach(owner);
+        var divider = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 24, 0), Background = new LinearGradientBrush(Colors.Transparent, Color.FromArgb(100, 198, 163, 98), 0) };
+        bar.Children.Add(divider);
         owner.Content = frame;
         owner.Loaded += (_, _) => UiMotion.Enter(body as FrameworkElement ?? frame);
         owner.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { owner.Close(); e.Handled = true; } };
@@ -50,7 +59,8 @@ public sealed class ProfileDialog : Window
 {
     private readonly TextBox _nameBox;
     public string PlayerName => _nameBox.Text.Trim();
-    public ProfileDialog(string current)
+    internal bool MicrosoftLoginRequested { get; private set; }
+    public ProfileDialog(string current, bool allowMicrosoft = false)
     {
         var body = new StackPanel { Margin = new Thickness(24, 20, 24, 24) };
         var nameLabel = new Label { Content = "Nombre de jugador", Padding = new Thickness(0, 0, 0, 8), Foreground = ResourceBrush("Ink"), FontSize = 12 };
@@ -79,13 +89,21 @@ public sealed class ProfileDialog : Window
         Validate(false);
         save.Click += (_, _) => { if (Regex.IsMatch(PlayerName, "^[A-Za-z0-9_]{3,16}$")) DialogResult = true; };
         actions.Children.Add(cancel); actions.Children.Add(save); body.Children.Add(actions);
-        DialogChrome.Create(this, "Tu perfil", new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }, 450, 280);
+        if (allowMicrosoft)
+        {
+            var microsoft = DialogButton("Iniciar sesión con Microsoft", false);
+            microsoft.Margin = new Thickness(0, 18, 0, 0); microsoft.HorizontalAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetAutomationId(microsoft, "MicrosoftSignInButton");
+            microsoft.Click += (_, _) => { MicrosoftLoginRequested = true; DialogResult = false; };
+            body.Children.Add(microsoft);
+        }
+        DialogChrome.Create(this, "Tu perfil", new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }, 450, allowMicrosoft ? 350 : 280);
         Loaded += (_, _) => { _nameBox.Focus(); _nameBox.SelectAll(); };
     }
     internal static Brush ResourceBrush(string key) => (Brush)Application.Current.FindResource(key);
     internal static Button DialogButton(string label, bool primary) => new()
     {
-        Style = (Style)Application.Current.FindResource(primary ? "GoldButton" : "QuietButton"),
+        Style = (Style)Application.Current.FindResource(primary ? "GoldButton" : "DialogQuietButton"),
         Content = label, MinWidth = 108, Height = 40, Padding = new Thickness(16, 8, 16, 8)
     };
 }
@@ -259,7 +277,9 @@ public sealed class SettingsPage : UserControl
         var ramRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         ramRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ramRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _ramSlider = new Slider { Style = (Style)Application.Current.FindResource("RamSlider"), Minimum = 2, Maximum = 16, SmallChange = 1, LargeChange = 2, TickFrequency = 1, IsSnapToTickEnabled = true, Value = Math.Clamp(source.RamGb, 2, 16), Margin = new Thickness(0, 0, 24, 0), VerticalAlignment = VerticalAlignment.Top };
+        var memoryPolicy = MemoryPolicy.System;
+        var maximumRam = Math.Max(1, memoryPolicy.MaximumGb);
+        _ramSlider = new Slider { Style = (Style)Application.Current.FindResource("RamSlider"), Minimum = 1, Maximum = maximumRam, SmallChange = 1, LargeChange = 2, TickFrequency = 1, IsSnapToTickEnabled = true, Value = memoryPolicy.Normalize(source.RamGb), Margin = new Thickness(0, 0, 24, 0), VerticalAlignment = VerticalAlignment.Top };
         _ramSlider.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(Slider.Value)) { Source = _ramSlider, StringFormat = "{0:0} GB" });
         AutomationProperties.SetName(_ramSlider, "Memoria del juego en GB");
         _ramSlider.ValueChanged += (_, e) => { if (_syncingRam || _ramValue is null) return; _syncingRam = true; _ramValue.Text = ((int)Math.Round(e.NewValue)).ToString(); _syncingRam = false; };
@@ -267,7 +287,18 @@ public sealed class SettingsPage : UserControl
         _ramValue = new TextBox { Text = source.RamGb.ToString(), Width = 60, MaxLength = 4, TextAlignment = TextAlignment.Center, FontSize = 16, FontWeight = FontWeights.SemiBold, BorderThickness = new Thickness(0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 5, 2, 5) };
         AutomationProperties.SetName(_ramValue, "Memoria en GB");
         AutomationProperties.SetAutomationId(_ramValue, "RamInput");
-        _ramValue.TextChanged += (_, _) => { _ramValue.BorderBrush = ProfileDialog.ResourceBrush("Line"); if (validation is not null) validation.Visibility = Visibility.Collapsed; if (_syncingRam || !int.TryParse(_ramValue.Text, out var value)) return; _syncingRam = true; _ramSlider.Value = Math.Clamp(value, 2, 16); _syncingRam = false; };
+        _ramValue.TextChanged += (_, _) =>
+        {
+            _ramValue.BorderBrush = ProfileDialog.ResourceBrush("Line");
+            if (validation is not null) validation.Visibility = Visibility.Collapsed;
+            if (_syncingRam || !int.TryParse(_ramValue.Text, out var value)) return;
+            _syncingRam = true; _ramSlider.Value = memoryPolicy.Normalize(value); _syncingRam = false;
+            if (value > memoryPolicy.MaximumGb && validation is not null)
+            {
+                validation.Text = memoryPolicy.Warning; validation.Visibility = Visibility.Visible;
+                _ramValue.BorderBrush = ProfileDialog.ResourceBrush("Error");
+            }
+        };
         var valueBadge = new Border { Height = 40, VerticalAlignment = VerticalAlignment.Top, Background = ProfileDialog.ResourceBrush("Canvas"), BorderBrush = ProfileDialog.ResourceBrush("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) };
         valueBadge.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(TextBox.BorderBrush)) { Source = _ramValue });
         var valueContents = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 12, 0) };
@@ -317,12 +348,13 @@ public sealed class SettingsPage : UserControl
                 path = Path.Combine(Path.GetFullPath(path), _installationFolderName);
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { Error("La ruta contiene caracteres no válidos. Elige otra carpeta.", _installDirectory); return; }
-            if (!int.TryParse(_ramValue.Text, out var ram) || ram is < 1 or > 1024) { Error("Introduce un número entero entre 1 y 1024 GB.", _ramValue); return; }
+            if (!int.TryParse(_ramValue.Text, out var ram) || ram < 1) { Error("Introduce una cantidad de RAM válida en GB.", _ramValue); return; }
+            if (ram > memoryPolicy.MaximumGb) { Error(memoryPolicy.Warning, _ramValue); return; }
             if (!int.TryParse(_gameWidth.Text, out var width) || width is < 640 or > 7680) { Error("El ancho debe estar entre 640 y 7680 píxeles.", _gameWidth); return; }
             if (!int.TryParse(_gameHeight.Text, out var height) || height is < 360 or > 4320) { Error("El alto debe estar entre 360 y 4320 píxeles.", _gameHeight); return; }
-            try { JavaArguments.Parse(_javaArguments.Text); }
+            try { JavaArguments.ValidateMemoryOverrides(_javaArguments.Text); }
             catch (FormatException ex) { Error(ex.Message, _javaArguments); return; }
-            var updated = new LauncherConfig { PlayerName = source.PlayerName, SelectedEdition = source.SelectedEdition, InstallDirectory = path,
+            var updated = new LauncherConfig { PlayerName = source.PlayerName, MicrosoftAccountId = source.MicrosoftAccountId, SelectedEdition = source.SelectedEdition, InstallDirectory = path,
                 MultiAccountEnabled = _multiAccount.IsChecked == true, Accounts = source.Accounts.ToList(), AutoJoinServer = _autoJoin.IsChecked == true,
                 GameWidth = width, GameHeight = height, WindowMode = SelectedWindowMode,
                 RamGb = ram, JavaArguments = _javaArguments.Text, MinecraftVersion = source.MinecraftVersion, FabricLoaderVersion = source.FabricLoaderVersion, Destiny = source.Destiny, DestinyLite = source.DestinyLite, DestinyStaff = source.DestinyStaff,

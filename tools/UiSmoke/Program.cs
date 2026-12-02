@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Net.Http;
@@ -43,9 +43,17 @@ internal static partial class Program
         {
             try
             {
-                if (args.Contains("--discord-only")) await AuditDiscord();
+                if (args.Contains("--memory-only")) await AuditMemory();
+                else if (args.Contains("--file-access-only")) await AuditFileAccessDialog();
+                else if (args.Contains("--resources-only")) await AuditClosedWindows();
+                else if (args.Contains("--parity-reference")) await AuditParityReference();
+                else if (args.Contains("--accounts-only")) await AuditAccountFlow();
+                else if (args.Contains("--microsoft-ui-only")) await AuditMicrosoftProfile();
+                else if (args.Contains("--microsoft-webview-only")) await AuditMicrosoftWebView();
+                else if (args.Contains("--discord-only")) await AuditDiscord();
                 else if (args.Contains("--update-only")) await AuditUpdateWindow();
                 else if (args.Contains("--uninstall-only")) await AuditUninstall();
+                else if (args.Contains("--progress-only")) await AuditDownloadProgress();
                 else if (args.Contains("--intro-only")) await AuditIntro();
                 else if (args.Contains("--video-only")) await AuditVideo();
                 else if (args.Contains("--headless")) await AuditHeadless();
@@ -136,9 +144,26 @@ internal static partial class Program
                 $"Minimize/restore cycle {cycle+1} preserves the video surface");
         }
         Get<Button>(window, "SettingsNav").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Idle();
-        Assert(!controller.IsOpen, "Settings page closes the invisible background decoder");
+        Assert(controller.IsOpen && !controller.IsPlaying && ReferenceEquals(video.Source, beforeMinimizeSource), "Settings pauses and retains the same decoder and source");
         Get<Button>(window, "HomeNav").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         await Until(() => controller.IsPlaying && video.Opacity == 1, "Home resumes the animated background");
+        Assert(ReferenceEquals(video.Source, beforeMinimizeSource), "Returning Home does not reopen or replace the source");
+        var modal = new Window { Owner = window, ShowActivated = false, ShowInTaskbar = false, Width = 200, Height = 100, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
+        modal.Show();
+        var nested = new Window { Owner = modal, ShowActivated = false, ShowInTaskbar = false, Width = 150, Height = 80, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
+        nested.Show();
+        Window? focused = nested;
+        controller.HasPlaybackFocus = () => BackgroundVideoController.HasPlaybackFocusIn(window, candidate => ReferenceEquals(candidate, focused));
+        controller.Update();
+        var modalPosition = video.Position;
+        await Task.Delay(350);
+        Assert(controller.IsPlaying && video.Position > modalPosition && ReferenceEquals(video.Source, beforeMinimizeSource), "Nested owned modal keeps the original video playing");
+        focused = null; controller.Update(); await Task.Delay(150);
+        Assert(!controller.IsPlaying && controller.IsOpen, "Switching from an owned modal to another app still pauses video");
+        focused = modal; controller.Update(); await Task.Delay(150);
+        Assert(controller.IsPlaying, "Returning to an owned modal resumes playback");
+        nested.Close(); modal.Close();
+        controller.HasPlaybackFocus = () => playbackFocus;
         window.SetAuditProgress("Preparando Minecraft", .1); await Idle();
         Assert(!controller.IsOpen, "Game preparation releases background video resources");
         window.EndAuditProgress();
@@ -202,6 +227,15 @@ internal static partial class Program
         var cancelTask = cancel.PlayAsync();
         cancel.Close();
         Assert(!await cancelTask && !cancel.IsPlaying, "Closing the startup window cancels startup without a lingering renderer");
+
+        var streamed = await IntroWindow.CreateAsync();
+        streamed.ShowActivated = false; streamed.WindowStartupLocation = WindowStartupLocation.Manual; streamed.Left = streamed.Top = -32000;
+        clock.Restart();
+        Assert(await streamed.PlayAsync().WaitAsync(TimeSpan.FromSeconds(8)), "Bounded background intro decoding completes naturally");
+        Assert(clock.Elapsed.TotalSeconds >= 3 && clock.Elapsed.TotalSeconds < 6 && !streamed.IsPlaying,
+            "Streaming intro preserves duration and stops its rendering subscription");
+        streamed.Close();
+        Assert(streamed.Content is null, "Streaming intro releases its frame buffer on close");
     }
 
     private static async Task Audit()
@@ -234,7 +268,7 @@ internal static partial class Program
         preview.SetAuditState("", playerName: "");
         var openedLinks = new List<Uri>();
         preview.OpenExternalLink = openedLinks.Add;
-        foreach (var (name, address) in new[] { ("DiscordLink", "https://dsc.gg/destiny-dynasty-mc"), ("YouTubeLink", "https://www.youtube.com/@destiny_dynasty"), ("XLink", "https://x.com/DestinyDynasty_"), ("TatnikHostLink", "https://tatnikhost.net/l/crC7CrzY") })
+        foreach (var (name, address) in new[] { ("WebsiteLink", "https://destinydynasty.site/"), ("DiscordLink", "https://dsc.gg/destiny-dynasty-mc"), ("YouTubeLink", "https://www.youtube.com/@destiny_dynasty"), ("XLink", "https://x.com/DestinyDynasty_"), ("TatnikHostLink", "https://tatnikhost.net/l/crC7CrzY") })
         {
             var button = Get<Button>(preview, name);
             Assert(button.IsVisible && button.Focusable && button.ToolTip is string && button.MinHeight >= 36, $"{name} is visible, keyboard accessible and labelled");
@@ -314,7 +348,7 @@ internal static partial class Program
         Capture(preview, "installation-first-run");
         Get<RadioButton>(preview, "LiteButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         await Idle();
-        Assert(Get<TextBlock>(preview, "InstallationPathText").Text.EndsWith("-Lite", StringComparison.Ordinal), "Installation details follow the selected edition path");
+        Assert(Get<TextBlock>(preview, "InstallationPathText").Text == preview.DataPaths.GameDirectory, "Installation details show the game directory shared by editions");
         Capture(preview, "installation-lite");
         Get<Button>(preview, "HomeNav").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         preview.SetAuditState("", playerName: "");
@@ -438,17 +472,25 @@ internal static partial class Program
         Capture(preview, "settings-path-validation");
         pathInput.Text = LauncherPaths.InstallationBaseDirectory(preview.DataPaths.Instances);
         ramInput.Text = "0"; save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(Descendants<TextBlock>(settings).Any(t => t.Text.Contains("entre 1 y 1024") && t.IsVisible), "Invalid memory has an inline message");
+        Assert(Descendants<TextBlock>(settings).Any(t => t.Text.Contains("RAM válida") && t.IsVisible), "Invalid memory has an inline message");
         Capture(preview, "settings-memory-validation");
-        ramInput.Text = "12";
+        var safeRam = Math.Min(12, MemoryPolicy.System.MaximumGb);
+        if (safeRam == MemoryPolicy.System.DefaultGb) safeRam = Math.Max(1, safeRam - 1);
+        ramInput.Text = (MemoryPolicy.System.MaximumGb + 1).ToString();
+        save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert(Descendants<TextBlock>(settings).Any(t => t.Text.Contains("80 %") && t.IsVisible), "Excess RAM displays the system-specific warning");
+        var slider = Descendants<Slider>(settings).Single();
+        Assert(slider.Maximum == MemoryPolicy.System.MaximumGb, "Slider cannot exceed 80% of physical system RAM");
+        Capture(preview, "settings-memory-limit");
+        ramInput.Text = safeRam.ToString();
         Assert(settings.HasChanges, "Unsaved edits are tracked");
         LauncherConfig? saved = null;
         settings.SaveRequested = c => { saved = c; settings.MarkSaved(); return Task.CompletedTask; };
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(saved?.RamGb == 12 && saved.InstallDirectory == preview.DataPaths.Instances, "Valid settings are submitted to the real save contract");
+        Assert(saved?.RamGb == safeRam && saved.InstallDirectory == preview.DataPaths.Instances, "Valid settings are submitted to the real save contract");
         Assert(!settings.HasChanges, "Saved edits do not trigger a discard prompt");
         var store = new ConfigService(preview.DataPaths); store.Save(saved!);
-        Assert(store.Load().RamGb == 12 && store.Load().PlayerName == "Player_Destiny16", "Offline profile and settings round-trip through JSON");
+        Assert(store.Load().RamGb == safeRam && store.Load().PlayerName == "Player_Destiny16", "Offline profile and settings round-trip through JSON");
         preview.Width = 760; preview.Height = 500; await Idle(); Capture(preview, "settings-compact");
         foreach (var control in Descendants<Button>(settings).Where(x => x.IsVisible)) HorizontalBounds(preview, control, "Settings action at minimum size");
         if (_remoteSkin)
@@ -505,6 +547,22 @@ internal static partial class Program
         await AuditGameLifetime();
     }
 
+    private static Task AuditDownloadProgress()
+    {
+        var window = new MainWindow(previewMode: true, dataRoot: Path.Combine(_output, "isolated-data", Guid.NewGuid().ToString("N")));
+        using var cancel = new CancellationTokenSource();
+        typeof(MainWindow).GetField("_packCancellation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, cancel);
+        window.SetAuditProgress("Descargando modpack · 10485760/20971520 bytes", .5);
+        var bar = Get<ProgressBar>(window, "Progress");
+        var button = Get<Button>(window, "CancelDownloadButton");
+        Assert(!bar.IsIndeterminate && button.Visibility == Visibility.Visible, "Download shows determinate progress and a cancel button");
+        Assert(Get<TextBlock>(window, "StatusText").Text.Contains("10 MB de 20 MB"), "Download status is formatted in MB");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(cancel.IsCancellationRequested && !button.IsEnabled, "Cancel requests cancellation once");
+        window.EndAuditProgress(); window.Close();
+        return Task.CompletedTask;
+    }
+
     private static Task AuditUninstall()
     {
         var paths = new LauncherPaths(Path.Combine(_output, "isolated-uninstall-data")); paths.Ensure();
@@ -543,6 +601,15 @@ internal static partial class Program
         Assert(File.ReadAllText(paths.ConfigFile) == "test profile - keep" && File.Exists(Path.Combine(instance, "world.fixture")), "Selection and rendering never delete player files");
         Assert(!dialog.IsVisible && PresentationSource.FromVisual(root) is null, "Uninstaller preview does not open a window or capture desktop input");
         dialog.Close();
+        var farewell = new FarewellWindow();
+        var farewellRoot = (FrameworkElement)farewell.Content; farewell.Content = null;
+        farewellRoot.Measure(new Size(600, 390)); farewellRoot.Arrange(new Rect(0, 0, 600, 390)); farewellRoot.UpdateLayout();
+        var image = new RenderTargetBitmap(600, 390, 96, 96, PixelFormats.Pbgra32); image.Render(farewellRoot);
+        var farewellEncoder = new PngBitmapEncoder(); farewellEncoder.Frames.Add(BitmapFrame.Create(image));
+        using (var file = File.Create(Path.Combine(_output, "uninstall-farewell.png"))) farewellEncoder.Save(file);
+        Assert(Descendants<TextBlock>(farewellRoot).Any(t => t.Text == "Hasta pronto"), "Farewell includes the goodbye message");
+        Assert(Descendants<Button>(farewellRoot).Any(b => Equals(b.Content, "CERRAR") && b.IsDefault), "Farewell has an accessible close action");
+        farewell.Close();
         return Task.CompletedTask;
     }
 
@@ -601,7 +668,7 @@ internal static partial class Program
         var gameOptions = Get<Button>(window, "GameOptionsButton");
         var gameMenu = gameOptions.ContextMenu;
         var gameItems = gameMenu.Items.OfType<MenuItem>().ToArray();
-        Assert(gameItems.Select(i => i.Header?.ToString()).SequenceEqual(new[] { "Ajustes del juego", "Crear acceso directo en el escritorio", "Ver capturas", "Buscar actualizaciones", "Reparar modpack" }),
+        Assert(gameItems.Select(i => i.Header?.ToString()).SequenceEqual(new[] { "Ajustes del juego", "Crear acceso directo en el escritorio", "Ver capturas", "Buscar actualizaciones", "Reparar modpack", "Abrir configuración de este perfil" }),
             "Game menu includes settings, shortcut, screenshots, manual update check and repair");
         gameMenu.Measure(new Size(300, 340)); gameMenu.Arrange(new Rect(0, 0, 300, gameMenu.DesiredSize.Height)); gameMenu.UpdateLayout();
         var gameBitmap = new RenderTargetBitmap(300, (int)Math.Ceiling(gameMenu.ActualHeight), 96, 96, PixelFormats.Pbgra32); gameBitmap.Render(gameMenu);
@@ -615,8 +682,8 @@ internal static partial class Program
         Assert(shortcutEdition == PackEdition.Destiny, "Shortcut action selects the current pack without creating a desktop file during UI tests");
         var screenshotFolders = new List<string>(); window.OpenDirectory = screenshotFolders.Add;
         gameItems[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Assert(screenshotFolders.Single() == Path.Combine(window.DataPaths.Instance("destiny"), "screenshots") && Directory.Exists(screenshotFolders.Single()),
-            "Screenshots opens the selected instance's screenshots directory using the injected Explorer action");
+        Assert(screenshotFolders.Single() == Path.Combine(window.DataPaths.GameDirectory, "screenshots") && Directory.Exists(screenshotFolders.Single()),
+            "Screenshots opens the shared game's screenshots directory using the injected Explorer action");
         window.SetAuditProgress("Comprobando archivos · 1/2", .2);
         Assert(!gameOptions.IsEnabled, "Busy game operations disable the contextual menu"); window.EndAuditProgress();
         window.SetAuditState("", edition: PackEdition.DestinyLite);
@@ -643,11 +710,11 @@ internal static partial class Program
         var folderButton = Get<Button>(window, "OpenInstallationFolderButton");
         Assert(folderButton.IsEnabled, "Existing installation exposes Open folder");
         folderButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(openedFolders.Single() == window.DataPaths.Instance("destiny"), "Open folder targets the selected installation without launching Explorer in the test");
+        Assert(openedFolders.Single() == window.DataPaths.GameDirectory, "Open folder targets the shared game directory without launching Explorer in the test");
         window.SetAuditState("", edition: PackEdition.DestinyLite); Layout();
-        Assert(!folderButton.IsEnabled, "Uncreated Lite folder cannot be opened or created by the button");
+        Assert(folderButton.IsEnabled, "Lite can open the existing shared game directory before its own profile is installed");
         folderButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(openedFolders.Count == 1 && !Directory.Exists(window.DataPaths.Instance("destiny-lite")), "Opening an absent folder never creates a new installation");
+        Assert(openedFolders.Count == 2 && openedFolders[1] == window.DataPaths.GameDirectory && !Directory.Exists(window.DataPaths.Instance("destiny-lite")), "Opening the shared folder never creates an absent Lite installation");
         window.SetAuditState("1.4.7", Check("1.4.7", false)); Layout();
         CaptureContent("installation");
         Layout(680, 480);
@@ -667,12 +734,13 @@ internal static partial class Program
         Assert(!gameWidth.IsEnabled && !gameHeight.IsEnabled, "Maximized mode uses the desktop area instead of a conflicting custom window size");
         gameModes.Single(c => Equals(c.Content, "Ventana")).IsChecked = true;
         gameWidth.Text = "1600"; gameHeight.Text = "900";
-        Assert(autoJoin.IsChecked == true, "Settings expose enabled automatic server entry by default");
+        Assert(autoJoin.IsChecked == false, "Settings leave automatic server entry disabled by default");
         var downloadMap = Descendants<CheckBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "DownloadMapToggle");
         Assert(downloadMap.IsChecked == true, "Destiny downloads the world map by default");
         downloadMap.IsChecked = false;
-        autoJoin.IsChecked = false;
+        autoJoin.IsChecked = true;
         Assert(settings.HasChanges, "Changing automatic server entry participates in unsaved settings tracking");
+        autoJoin.IsChecked = false;
         Assert(multi.IsChecked == false && Get<Button>(window, "ProfileButton").ContextMenu is null, "Multicuentas is opt-in and leaves the single-profile control unchanged");
         var baseInput = Descendants<TextBox>(settings).Single(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "InstallDirectoryInput");
         var javaInput = Descendants<TextBox>(settings).Single(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "JavaArgumentsInput");
@@ -683,29 +751,34 @@ internal static partial class Program
         Assert(!Descendants<TextBlock>(settings).Any(t => t.Text.Contains("carpeta hermana") || t.Text.Contains("Prepara el launcher") || t.Text.Contains("Deja memoria libre")), "Settings keep labels and validation without filler paragraphs");
         var slider = Descendants<Slider>(settings).Single();
         var ram = Descendants<TextBox>(settings).Single(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "RamInput");
-        Assert(slider.Minimum == 2 && slider.Maximum == 16 && slider.SmallChange == 1 && slider.LargeChange == 2, "RAM slider retains one-GB precision and two-GB major steps");
+        Assert(slider.Minimum == 1 && slider.Maximum == MemoryPolicy.System.MaximumGb && slider.SmallChange == 1 && slider.LargeChange == 2, "RAM slider retains one-GB precision and two-GB major steps");
         Assert(Descendants<RamTickBar>(slider).Count() == 1 && slider.Height == 40, "RAM rail has integrated divisions without an extra scale row");
         var track = (Track)slider.Template.FindName("PART_Track", slider);
         var ticks = Descendants<RamTickBar>(slider).Single();
         Assert(Math.Abs(ticks.ActualWidth - (track.ActualWidth - track.Thumb.ActualWidth)) < .1, "RAM divisions align exactly with the thumb center range");
-        slider.Value = 10;
-        Assert(ram.Text == "10", "RAM slider updates the numeric badge");
+        var quickValue = Math.Max(1, Math.Min(10, MemoryPolicy.System.MaximumGb - 1));
+        slider.Value = quickValue;
+        Assert(ram.Text == quickValue.ToString(), "RAM slider updates the numeric badge");
         Slider.IncreaseSmall.Execute(null, slider);
-        Assert(slider.Value == 11 && ram.Text == "11", "Standard slider commands move RAM by one GB without physical keyboard input");
-        ram.Text = "7";
-        Assert(slider.Value == 7, "Odd RAM values remain supported");
+        var nextValue = Math.Min(quickValue + 1, MemoryPolicy.System.MaximumGb);
+        Assert(slider.Value == nextValue && ram.Text == nextValue.ToString(), "Standard slider commands move RAM by one GB without physical keyboard input");
+        var oddValue = Math.Min(7, MemoryPolicy.System.MaximumGb);
+        if (oddValue % 2 == 0) oddValue--;
+        ram.Text = oddValue.ToString();
+        Assert(slider.Value == oddValue, "Odd RAM values remain supported");
         ram.Text = "32";
-        Assert(ram.Text == "32" && slider.Value == 16, "Manual RAM values above the quick scale are preserved");
+        Assert(ram.Text == "32" && slider.Value == Math.Min(32, MemoryPolicy.System.MaximumGb), "Manual RAM entry remains visible while the slider stays within the safe cap");
         LauncherConfig? saved = null;
         settings.SaveRequested = c => { saved = c; settings.MarkSaved(); return Task.CompletedTask; };
         var save = Descendants<Button>(settings).Single(b => Equals(b.Content, "Guardar ajustes"));
         ram.Text = "0";
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(saved is null && Descendants<TextBlock>(settings).Any(t => t.Text.Contains("entre 1 y 1024")), "RAM validation remains available after removing help paragraphs");
-        ram.Text = "12";
+        Assert(saved is null && Descendants<TextBlock>(settings).Any(t => t.Text.Contains("RAM válida")), "RAM validation remains available after removing help paragraphs");
+        var safeSavedRam = Math.Min(12, MemoryPolicy.System.MaximumGb);
+        ram.Text = safeSavedRam.ToString();
         javaInput.Text = "-Ddestiny.test=custom";
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(saved?.RamGb == 12 && saved.JavaArguments == "-Ddestiny.test=custom" && saved.InstallDirectory == window.DataPaths.Instances,
+        Assert(saved?.RamGb == safeSavedRam && saved.JavaArguments == "-Ddestiny.test=custom" && saved.InstallDirectory == window.DataPaths.Instances,
             "Saving JVM flags and RAM preserves the existing full installation path");
         javaInput.Text = "-Dtest=\"unfinished";
         saved = null;
@@ -847,37 +920,34 @@ internal static partial class Program
         System.Windows.Documents.TextElement.SetForeground(root, (Brush)Application.Current.FindResource("Ink"));
         void Layout() { root.Measure(new Size(520, 440)); root.Arrange(new Rect(0, 0, 520, 440)); root.UpdateLayout(); }
         Layout();
-        var input = Descendants<TextBox>(root).Single();
-        var add = Descendants<Button>(root).Single(b => Equals(b.Content, "Añadir"));
+        Assert(!Descendants<TextBox>(root).Any(), "Account manager has no inline name field");
+        var add = Descendants<Button>(root).Single(b => Equals(b.Content, "Añadir cuenta"));
         var remove = Descendants<Button>(root).Single(b => Equals(b.Content, "Eliminar"));
         var save = Descendants<Button>(root).Single(b => Equals(b.Content, "Guardar"));
-        input.Text = "first_player"; add.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var addRequested = false; editor.AddRequested += () => addRequested = true;
+        add.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert(addRequested, "The manager requests the account-type dialog");
+        editor.AddLocal("first_player");
         Assert(editor.AccountNames.Count == 2 && Descendants<TextBlock>(root).Any(t => t.Text == "Esta cuenta ya está guardada."), "Duplicate offline names are rejected regardless of case");
-        input.Text = "ab"; add.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        editor.AddLocal("ab");
         Assert(editor.AccountNames.Count == 2 && Descendants<TextBlock>(root).Any(t => t.Text.StartsWith("Usa de 3 a 16")), "Account manager validates offline names");
-        input.Text = "Third_Player"; add.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(editor.AccountNames.Count == 3 && input.Text == "", "Adding a valid account selects it and clears the input");
+        editor.AddLocal("Third_Player");
+        Assert(editor.AccountNames.Count == 3, "A valid offline result is added to the draft");
         remove.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(editor.AccountNames.SequenceEqual(original) && original.Length == 2, "Removing a draft account leaves the original list untouched");
         var accepted = false; editor.SaveRequested += () => accepted = true;
-        input.Text = "bad name"; save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(!accepted, "Saving cannot accept an invalid pending account");
-        input.Text = "Fourth_Player"; save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(accepted && editor.AccountNames.Contains("Fourth_Player"), "Save includes a valid name still typed in the input");
-        input.Text = "Example_Player";
+        editor.AddLocal("Fourth_Player"); save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert(accepted && editor.AccountNames.Contains("Fourth_Player"), "Save submits the explicit account draft");
+        editor.AddMicrosoft(new MicrosoftProfile("1234567890abcdef1234567890abcdef", "Fourth_Player"));
+        Assert(editor.Rows.Count == 4 && editor.Rows.Count(r => r.Name == "Fourth_Player") == 2, "Local and Microsoft identities with the same nickname remain distinct");
+        editor.AddMicrosoft(new MicrosoftProfile("1234567890abcdef1234567890abcdef", "Fourth_Player"));
+        Assert(editor.Rows.Count == 4, "Reauthorizing the same Microsoft UUID does not add a duplicate");
         Layout();
-        var textView = Descendants<FrameworkElement>(input).Single(e => e.GetType().Name == "TextBoxView");
-        Assert(textView.ActualHeight >= 16, "Account input gives typed text a full line instead of clipping it to two pixels");
-        var inputBitmap = new RenderTargetBitmap((int)Math.Ceiling(input.ActualWidth), 40, 96, 96, PixelFormats.Pbgra32);
-        inputBitmap.Render(input);
-        var pixels = new byte[inputBitmap.PixelWidth * 40 * 4]; inputBitmap.CopyPixels(pixels, inputBitmap.PixelWidth * 4, 0);
-        Assert(Enumerable.Range(0, pixels.Length / 4).Count(i => pixels[i * 4] > 120 && pixels[i * 4 + 1] > 150 && pixels[i * 4 + 2] > 150) > 40,
-            "Typed account name produces visible light-colored glyphs in its actual 40px field");
         var portraits = Descendants<AccountIdentity>(editor).ToArray();
-        Assert(portraits.Length == editor.AccountNames.Count && portraits.All(p => ReferenceEquals(p.GetValue(AccountIdentity.HeadServiceProperty), heads)),
+        Assert(portraits.Length == editor.Rows.Count && portraits.All(p => ReferenceEquals(p.GetValue(AccountIdentity.HeadServiceProperty), heads)),
             "Each account list row inherits the shared cached-head service");
         foreach (var portrait in portraits) await portrait.LoadHeadAsync();
-        Assert(portraits.All(p => Descendants<Image>(p).Single() is { Source: not null, Visibility: Visibility.Visible }),
+        Assert(portraits.All(p => Descendants<Image>(p).Single(i => System.Windows.Automation.AutomationProperties.GetAutomationId(i) == "AccountHeadImage") is { Source: not null, Visibility: Visibility.Visible }),
             "Account manager rows display verified heads to the left of their names");
         var requests = skinHandler.Requests;
         foreach (var portrait in portraits) await portrait.LoadHeadAsync();
@@ -926,7 +996,7 @@ internal static partial class Program
         var identity = new AccountIdentity { DataContext = "Skin_Player" };
         identity.SetValue(AccountIdentity.HeadServiceProperty, service);
         await identity.LoadHeadAsync();
-        var portrait = Descendants<Image>(identity).Single();
+        var portrait = Descendants<Image>(identity).Single(i => System.Windows.Automation.AutomationProperties.GetAutomationId(i) == "AccountHeadImage");
         Assert(portrait.Source is not null && portrait.Visibility == Visibility.Visible && handler.Requests == 3,
             "Dropdown account identity shows its cached portrait without fetching again");
         identity.DataContext = "Another_Player";
