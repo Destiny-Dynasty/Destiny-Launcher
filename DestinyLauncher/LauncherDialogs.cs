@@ -120,6 +120,7 @@ public sealed class SettingsPage : UserControl
     private readonly TextBox _javaArguments;
     private readonly CheckBox _multiAccount;
     private readonly CheckBox _autoJoin;
+    private readonly CheckBox _downloadMap;
     private readonly RadioButton _windowed;
     private readonly RadioButton _maximized;
     private readonly RadioButton _fullscreen;
@@ -132,13 +133,15 @@ public sealed class SettingsPage : UserControl
     private bool _saved;
     public bool HasChanges => !_saved && (_installDirectory.Text != _originalBaseDirectory || _ramValue.Text != _source.RamGb.ToString()
         || _javaArguments.Text != _source.JavaArguments || (_multiAccount.IsChecked == true) != _source.MultiAccountEnabled
-        || (_autoJoin.IsChecked == true) != _source.AutoJoinServer || SelectedWindowMode != _source.WindowMode
+        || (_autoJoin.IsChecked == true) != _source.AutoJoinServer || (_downloadMap.IsChecked == true) != _source.DownloadsMap(_source.SelectedEdition)
+        || SelectedWindowMode != _source.WindowMode
         || _gameWidth.Text != _source.GameWidth.ToString() || _gameHeight.Text != _source.GameHeight.ToString());
     public Action? BackRequested { get; set; }
     public Func<LauncherConfig, Task>? SaveRequested { get; set; }
     internal void MarkSaved() => _saved = true;
 
-    public SettingsPage(LauncherConfig source, Func<Task>? manageDiscord = null, Func<string>? discordStatus = null, Func<bool>? discordLinked = null)
+    public SettingsPage(LauncherConfig source, Func<Task>? manageDiscord = null, Func<string>? discordStatus = null, Func<bool>? discordLinked = null,
+        Func<long>? mapBytes = null)
     {
         _source = source;
         _installationFolderName = LauncherPaths.InstallationFolderName(source.InstallDirectory);
@@ -238,6 +241,18 @@ public sealed class SettingsPage : UserControl
         _autoJoin = new CheckBox { IsChecked = source.AutoJoinServer, Style = (Style)Application.Current.FindResource("AccountToggle") };
         AutomationProperties.SetName(_autoJoin, "Entrar automáticamente al servidor"); AutomationProperties.SetAutomationId(_autoJoin, "AutoJoinServerToggle");
         Grid.SetColumn(_autoJoin, 1); joinRow.Children.Add(_autoJoin); gameBody.Children.Add(joinRow);
+        // The world map, per edition (default: on in Destiny and Staff, off in Lite).
+        var mapRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        mapRow.ColumnDefinitions.Add(new ColumnDefinition()); mapRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var mapText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        mapText.Children.Add(new TextBlock { Text = "Descargar el mapa del mundo" });
+        var usedBytes = mapBytes?.Invoke() ?? 0;
+        mapText.Children.Add(Help("Unos 0,5-0,8 GB por mundo" + (usedBytes > 0 ? $" · ahora ocupa {usedBytes / 1_048_576d:0} MB" : "")
+            + ". Sin él, el juego lo genera poco a poco.", new Thickness(0, 3, 12, 0)));
+        mapRow.Children.Add(mapText);
+        _downloadMap = new CheckBox { IsChecked = source.DownloadsMap(source.SelectedEdition), Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(_downloadMap, "Descargar el mapa del mundo"); AutomationProperties.SetAutomationId(_downloadMap, "DownloadMapToggle");
+        Grid.SetColumn(_downloadMap, 1); mapRow.Children.Add(_downloadMap); gameBody.Children.Add(mapRow);
         game.Child = gameBody; content.Children.Add(game);
         var memory = Card(); memory.Margin = new Thickness(0, 14, 0, 0);
         var memoryBody = new StackPanel(); memoryBody.Children.Add(Title("Memoria del juego"));
@@ -310,7 +325,12 @@ public sealed class SettingsPage : UserControl
             var updated = new LauncherConfig { PlayerName = source.PlayerName, SelectedEdition = source.SelectedEdition, InstallDirectory = path,
                 MultiAccountEnabled = _multiAccount.IsChecked == true, Accounts = source.Accounts.ToList(), AutoJoinServer = _autoJoin.IsChecked == true,
                 GameWidth = width, GameHeight = height, WindowMode = SelectedWindowMode,
-                RamGb = ram, JavaArguments = _javaArguments.Text, MinecraftVersion = source.MinecraftVersion, FabricLoaderVersion = source.FabricLoaderVersion, Destiny = source.Destiny, DestinyLite = source.DestinyLite, DestinyStaff = source.DestinyStaff };
+                RamGb = ram, JavaArguments = _javaArguments.Text, MinecraftVersion = source.MinecraftVersion, FabricLoaderVersion = source.FabricLoaderVersion, Destiny = source.Destiny, DestinyLite = source.DestinyLite, DestinyStaff = source.DestinyStaff,
+                DownloadMapPackages = new Dictionary<PackEdition, bool>(source.DownloadMapPackages ?? []) };
+            // Every edition keeps its own choice; only the selected one comes from this page, and only if the player changed it
+            // (untouched, it keeps following the default).
+            if ((_downloadMap.IsChecked == true) != source.DownloadsMap(source.SelectedEdition))
+                updated.DownloadMapPackages[source.SelectedEdition] = _downloadMap.IsChecked == true;
             save.IsEnabled = false;
             try { if (SaveRequested is not null) await SaveRequested(updated); }
             catch (Exception ex) { Error(MainWindow.GetFriendlyError(ex), _installDirectory); }

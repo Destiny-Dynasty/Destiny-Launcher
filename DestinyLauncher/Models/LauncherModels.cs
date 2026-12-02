@@ -40,6 +40,12 @@ public sealed class LauncherConfig
         if (MultiAccountEnabled && !ValidPlayerName(PlayerName)) PlayerName = Accounts.FirstOrDefault() ?? "";
     }
     public PackEdition SelectedEdition { get; set; } = PackEdition.Destiny;
+    /// <summary>
+    /// «Descargar el mapa» per edition, as the player set it. Missing = default: on in Destiny and Staff, off in Lite.
+    /// </summary>
+    public Dictionary<PackEdition, bool> DownloadMapPackages { get; set; } = [];
+    public bool DownloadsMap(PackEdition edition) =>
+        DownloadMapPackages is not null && DownloadMapPackages.TryGetValue(edition, out var value) ? value : edition != PackEdition.DestinyLite;
     public int RamGb { get; set; } = 8;
     public string JavaArguments { get; set; } = DefaultJavaArguments;
     public string InstallDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft", "versions", "DestinyDynasty");

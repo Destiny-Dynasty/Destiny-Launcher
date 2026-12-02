@@ -17,6 +17,7 @@ public sealed class ConfigService
             if (string.IsNullOrWhiteSpace(config.InstallDirectory)) config.InstallDirectory = LauncherPaths.DefaultInstallDirectory;
             config.RamGb = Math.Clamp(config.RamGb, 1, 1024);
             config.JavaArguments ??= LauncherConfig.DefaultJavaArguments;
+            config.DownloadMapPackages ??= [];
             config.NormalizeAccounts();
             if (!Enum.IsDefined(config.WindowMode)) config.WindowMode = GameWindowMode.Windowed;
             if (config.GameWidth is < 640 or > 7680) config.GameWidth = 1280;

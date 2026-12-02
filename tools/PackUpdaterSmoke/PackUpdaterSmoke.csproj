@@ -14,5 +14,7 @@
     <Compile Include="../../DestinyLauncher/Services/LauncherPaths.cs" Link="LauncherPaths.cs" />
     <Compile Include="../../DestinyLauncher/Services/GitHubModResolver.cs" Link="GitHubModResolver.cs" />
     <Compile Include="../../DestinyLauncher/Services/InstallationDataService.cs" Link="InstallationDataService.cs" />
+    <Compile Include="../../DestinyLauncher/Services/DataPackageService.cs" Link="DataPackageService.cs" />
+    <Compile Include="../../DestinyLauncher/Models/LauncherPresentation.cs" Link="LauncherPresentation.cs" />
   </ItemGroup>
 </Project>

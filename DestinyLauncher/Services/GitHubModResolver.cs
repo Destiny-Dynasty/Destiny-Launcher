@@ -80,7 +80,8 @@ internal sealed class GitHubModResolver(LauncherPaths paths, AppLogger log, Http
             files.Add(new PackManifestFile { Path = file.Path, Url = link, Size = size, Sha256 = digest[7..], GitHub = file.GitHub });
         }
         return new PackManifest { SchemaVersion = manifest.SchemaVersion, PackId = manifest.PackId, Version = manifest.Version,
-            MinecraftVersion = manifest.MinecraftVersion, FabricLoaderVersion = manifest.FabricLoaderVersion, JavaVersion = manifest.JavaVersion, Files = files };
+            MinecraftVersion = manifest.MinecraftVersion, FabricLoaderVersion = manifest.FabricLoaderVersion, JavaVersion = manifest.JavaVersion, Files = files,
+            DataPackages = manifest.DataPackages };
     }
 
     private static bool Matches(string pattern, string name) => Regex.IsMatch(name,

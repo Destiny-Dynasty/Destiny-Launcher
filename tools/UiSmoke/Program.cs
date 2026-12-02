@@ -668,6 +668,9 @@ internal static partial class Program
         gameModes.Single(c => Equals(c.Content, "Ventana")).IsChecked = true;
         gameWidth.Text = "1600"; gameHeight.Text = "900";
         Assert(autoJoin.IsChecked == true, "Settings expose enabled automatic server entry by default");
+        var downloadMap = Descendants<CheckBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "DownloadMapToggle");
+        Assert(downloadMap.IsChecked == true, "Destiny downloads the world map by default");
+        downloadMap.IsChecked = false;
         autoJoin.IsChecked = false;
         Assert(settings.HasChanges, "Changing automatic server entry participates in unsaved settings tracking");
         Assert(multi.IsChecked == false && Get<Button>(window, "ProfileButton").ContextMenu is null, "Multicuentas is opt-in and leaves the single-profile control unchanged");
@@ -722,6 +725,12 @@ internal static partial class Program
         Assert(saved?.MultiAccountEnabled == true && saved.PlayerName == "Player_Destiny16" && !saved.AutoJoinServer,
             "Settings save multicuentas and disabled server entry without changing the active offline name");
         Assert(saved?.GameWidth == 1600 && saved.GameHeight == 900 && saved.WindowMode == GameWindowMode.Windowed, "Resolution is saved alongside server entry and existing player settings");
+        Assert(saved?.DownloadsMap(PackEdition.Destiny) == false && saved.DownloadsMap(PackEdition.DestinyStaff) && !saved.DownloadsMap(PackEdition.DestinyLite)
+            && saved.DownloadMapPackages.Count == 1, "Saving keeps the world map choice of this edition only; the others keep their defaults");
+        var liteMapSettings = new SettingsPage(new LauncherConfig { SelectedEdition = PackEdition.DestinyLite });
+        liteMapSettings.Measure(new Size(900, 700)); liteMapSettings.Arrange(new Rect(0, 0, 900, 700)); liteMapSettings.UpdateLayout();
+        Assert(Descendants<CheckBox>(liteMapSettings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "DownloadMapToggle").IsChecked == false,
+            "Lite does not download the world map by default");
         gameWidth.Text = "0"; saved = null; save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(saved is null && Descendants<TextBlock>(settings).Any(t => t.Text.Contains("640 y 7680")), "Invalid game width is rejected before settings can be saved");
         gameWidth.Text = "1600";

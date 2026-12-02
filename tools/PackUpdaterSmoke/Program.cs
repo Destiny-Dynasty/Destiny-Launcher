@@ -40,6 +40,11 @@ if (args.FirstOrDefault() == "--floating-only")
     await FloatingModsAudit.Run(Path.GetFullPath(args[1]));
     return 0;
 }
+if (args.FirstOrDefault() == "--data-packages")
+{
+    await DataPackageAudit.Run(Path.GetFullPath(args[1]));
+    return 0;
+}
 if (args.FirstOrDefault() == "--live-github-mod")
 {
     await FloatingModsAudit.Live(Path.GetFullPath(args[1]));

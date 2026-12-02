@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly ConfigService _configService;
     private readonly AppLogger _log;
     private readonly GitHubPackUpdater _manifestUpdater;
+    private readonly DataPackageService _dataPackages;
     private readonly MinecraftService _minecraft;
     private readonly PlayerHeadService _playerHeadService;
     private readonly NewsFeedService _newsFeed;
@@ -57,6 +58,7 @@ public partial class MainWindow : Window
         _log = new AppLogger(_paths);
         _configService = new ConfigService(_paths);
         _manifestUpdater = new GitHubPackUpdater(_paths, _log);
+        _dataPackages = new DataPackageService(_paths, _log);
         _minecraft = new MinecraftService(_paths, _log);
         _playerHeadService = new PlayerHeadService(_paths);
         _newsFeed = new NewsFeedService(_paths);
@@ -466,6 +468,8 @@ public partial class MainWindow : Window
             {
                 _log.Info($"Manifest request timed out; launching installed {pack.Slug} {installedVersion}.");
             }
+            // The world map comes from the manifest just read; offline, nothing to update (the installed copy stays).
+            var dataPackages = manifestCheck?.Manifest.DataPackages;
             if (manifestCheck is not null)
             {
                 _manifestCheck = manifestCheck;
@@ -491,6 +495,8 @@ public partial class MainWindow : Window
             else if (string.IsNullOrWhiteSpace(installedVersion))
                 throw new InvalidOperationException("No hay una instalación local ni un manifiesto disponible.");
             if (manifestCheck is null) pack.JavaVersion = _configService.InstalledJavaVersion(pack.Slug);
+            var mapProblem = await DownloadMapAsync(pack, dataPackages, progress);
+            if (mapProblem is not null) finalDetail += " " + mapProblem;
             using var session = await _minecraft.PrepareAndLaunchAsync(_config, pack, progress, _lifetime.Token);
             // A settings write failure after a successful start must never abandon the game
             // handle or leave the launcher visible for the rest of the session.
@@ -526,6 +532,29 @@ public partial class MainWindow : Window
                 Refresh();
                 SetNotice(finalStatus, finalDetail, _operationFailed ? "Error" : "Success", animate: true);
             }
+        }
+    }
+
+    /// <summary>
+    /// Downloads the world map packages of the manifest if the player has «Descargar el mapa» on for this edition. A
+    /// failure never cancels the game: it is logged, shown, and the game bakes locally whatever is missing.
+    /// </summary>
+    /// <returns>A short warning for the final notice, or null if everything went well (or there was nothing to do).</returns>
+    private async Task<string?> DownloadMapAsync(PackDefinition pack, IReadOnlyList<DataPackageReference>? packages, IProgress<(string status, double value)> progress)
+    {
+        if (packages is not { Count: > 0 } || !_config.DownloadsMap(_config.SelectedEdition)) return null;
+        try
+        {
+            await _dataPackages.SyncAsync(_paths.Instance(pack.Slug), packages, progress, _lifetime.Token);
+            return null;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _log.Error("World map download failed; launching without it", ex);
+            const string warning = "No se pudo actualizar el mapa del mundo; el juego genera lo que falte.";
+            SetNotice("Mapa sin actualizar", warning, "Warning");
+            return warning;
         }
     }
 
@@ -802,7 +831,8 @@ public partial class MainWindow : Window
     private void ShowSettingsPage()
     {
         if (_busy || SettingsPageHost.Visibility == Visibility.Visible) return;
-        var page = new SettingsPage(_config, ManageDiscordAsync, () => DiscordStatus, () => _discord.IsLinked) { SaveRequested = SaveSettingsAsync };
+        var page = new SettingsPage(_config, ManageDiscordAsync, () => DiscordStatus, () => _discord.IsLinked,
+            () => DataPackageService.InstalledBytes(_paths.Instance(Pack.Slug))) { SaveRequested = SaveSettingsAsync };
         page.BackRequested += ShowHomePage;
         HomeView.Visibility = Visibility.Collapsed;
         InstallationView.Visibility = Visibility.Collapsed;

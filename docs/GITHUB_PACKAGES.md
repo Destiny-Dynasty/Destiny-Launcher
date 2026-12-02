@@ -19,11 +19,49 @@ Al abrir el launcher se consulta el manifiesto para comparar versiones; no se re
 
 Las descargas se preparan en staging, verificando tamaño y SHA-256 antes de aplicarlas con respaldo. Los directorios administrados son `mods`, `config`, `defaultconfigs`, `resourcepacks`, `shaderpacks`, `kubejs` y `scripts`. Saves, capturas y ajustes personales no se convierten en contenido del pack.
 
+## Mapa del mundo (paquetes de datos)
+
+El manifiesto puede llevar un campo opcional `dataPackages` (sin subir `schemaVersion`; los launchers viejos lo ignoran):
+
+```json
+"dataPackages": [
+  { "id": "map-voiomu", "repository": "Destiny-Dynasty/Destiny-Assets", "channel": "map-voiomu" }
+]
+```
+
+Al pulsar Jugar, después de aplicar el modpack y antes de preparar Minecraft, `DataPackageService` lee
+`raw.githubusercontent.com/<repository>/main/channels/<channel>.json` (con ETag y caché, como los mods flotantes) y deja el paquete en
+`<instancia>/destinydynasty/mappack/<id>/`, sin descomprimir nada. El índice del canal:
+
+```json
+{ "schemaVersion": 1, "id": "map-voiomu", "kind": "map", "version": "2026.12.02-1",
+  "lots": [ { "name": "lote-0-3.zip", "size": 14203311, "sha256": "<64 hex>",
+              "url": "https://github.com/Destiny-Dynasty/Destiny-Assets/releases/download/map-voiomu-2026.12.02-1/lote-0-3.zip" } ] }
+```
+
+- `id`: `[a-z0-9][a-z0-9_-]{0,63}`, el mismo del manifiesto (nombre de la carpeta). Solo `schemaVersion` 1.
+- `name`: nombre plano acabado en `.zip` (`[A-Za-z0-9._-]`), sin repetir. `size` > 0 y `sha256` en hexadecimal.
+- `url`: `https://github.com/<repository>/releases/download/<cualquier tag>/…`, sin query. Un lote sin cambios conserva la URL de la
+  release en que se publicó.
+- Los campos de más (las teselas de cada lote para el juego, etc.) se ignoran.
+
+Orden de una actualización: los lotes nuevos o cambiados se bajan a `<nombre>.part` y se verifican (tamaño y SHA-256, hasta 3
+intentos cada uno); solo si todos están bien se mueven sobre su nombre (sustitución atómica; si el juego tiene el lote abierto, que
+debe abrirlo con `FileShare.Read | FileShare.Delete`, el viejo se aparta antes como `.old`), se borran los `.zip` que salieron del
+índice y los `.part` y `.old` viejos, y lo último se escribe `indice.json` (el canal byte a byte). Un lote que el `indice.json` instalado ya
+garantiza (mismo nombre, tamaño y SHA-256) no se vuelve a bajar ni a calcular. Si algo falla, quedan el índice y los lotes de antes.
+
+El mapa nunca impide jugar: un fallo se registra, se avisa («Mapa sin actualizar») y el juego genera lo que falte. Sin conexión se
+queda lo instalado. Se desactiva por variante en Ajustes, «Descargar el mapa del mundo»: encendido de serie en Destiny y Staff,
+apagado en Lite (`DownloadMapPackages` en `launcher.json`; sin entrada, el valor de serie). Reparar no lo toca; desinstalar con
+«borrar instalaciones» se lleva la carpeta de la instancia entera.
+
 ## Pruebas aisladas
 
 ```powershell
 dotnet run --project tools/PackUpdaterSmoke -c Release
 dotnet run --project tools/PackUpdaterSmoke -c Release -- --floating-only artifacts/tests/floating
+dotnet run --project tools/PackUpdaterSmoke -c Release -- --data-packages artifacts/tests/data-packages
 ./tools/Test-PackVariants.ps1
 ```
 

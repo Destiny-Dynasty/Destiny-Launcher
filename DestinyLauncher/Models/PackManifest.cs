@@ -9,6 +9,38 @@ public sealed class PackManifest
     public string FabricLoaderVersion { get; set; } = "0.16.9";
     public int JavaVersion { get; set; } = 21;
     public List<PackManifestFile> Files { get; set; } = [];
+    /// <summary>
+    /// Optional large data packages (the baked world map) downloaded on Play by <c>DataPackageService</c>, outside
+    /// <see cref="Files"/>. Added without raising <see cref="SchemaVersion"/>: older launchers ignore unknown members.
+    /// </summary>
+    public List<DataPackageReference>? DataPackages { get; set; }
+}
+
+public sealed class DataPackageReference
+{
+    /// <summary>Folder name under <c>destinydynasty/mappack/</c>; also the <c>id</c> of its channel index.</summary>
+    public string Id { get; set; } = "";
+    /// <summary>Public GitHub repository (owner/name) holding <c>channels/&lt;channel&gt;.json</c> and the lot releases.</summary>
+    public string Repository { get; set; } = "";
+    public string Channel { get; set; } = "";
+}
+
+/// <summary>The channel index of a data package. Extra members (tiles for the game, etc.) are ignored.</summary>
+public sealed class DataPackageIndex
+{
+    public int SchemaVersion { get; set; }
+    public string Id { get; set; } = "";
+    public string? Kind { get; set; }
+    public string Version { get; set; } = "";
+    public List<DataPackageLot> Lots { get; set; } = [];
+}
+
+public sealed class DataPackageLot
+{
+    public string Name { get; set; } = "";
+    public long Size { get; set; }
+    public string Sha256 { get; set; } = "";
+    public string Url { get; set; } = "";
 }
 
 public sealed class PackManifestFile
