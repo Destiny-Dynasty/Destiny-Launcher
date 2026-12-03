@@ -40,6 +40,12 @@ if (args.FirstOrDefault() == "--floating-only")
     await FloatingModsAudit.Run(Path.GetFullPath(args[1]));
     return 0;
 }
+if (args.FirstOrDefault() == "--live-data-packages")
+{
+    // Network: the published world map channel and its GitHub release assets, into an isolated folder (not run in CI).
+    await LiveDataPackageAudit.Run(args[1], args.Length > 2 ? args[2] : null);
+    return 0;
+}
 if (args.FirstOrDefault() == "--data-packages")
 {
     await DataPackageAudit.Run(Path.GetFullPath(args[1]));

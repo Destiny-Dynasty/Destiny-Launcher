@@ -55,7 +55,8 @@ internal static class FloatingModsAudit
         var mod = Path.Combine(instance, "mods", "custom.jar");
         Check(File.ReadAllText(mod) == "custom-version-1", "Initial install verifies and downloads GitHub release assets");
         handler.Version = 2;
-        using (var locked = new FileStream(Path.Combine(instance, "config", "base.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        // Since 1.2.0 a profile's configuration lives in its own folder (the game directory gets it only while a game runs).
+        using (var locked = new FileStream(Path.Combine(paths.ProfileConfigDirectory(pack.Slug), "config", "base.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         using (var lockedPinned = new FileStream(Path.Combine(instance, "mods", "pinned.jar"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             var update = await updater.PrepareForPlayAsync(pack, manifest, manifest.Version, null, CancellationToken.None);

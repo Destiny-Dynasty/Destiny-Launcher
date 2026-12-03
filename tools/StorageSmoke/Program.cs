@@ -177,7 +177,15 @@ foreach (var phase in new[] { "prepared", "active" })
         while (!File.Exists(ready) && !child.HasExited && DateTime.UtcNow < deadline) await Task.Delay(20);
         Check(File.Exists(ready), "Child reaches real crash fixture phase " + phase);
         child.Kill(entireProcessTree: true); await child.WaitForExitAsync();
-        await using var recovery = await GameProfileSession.BeginAsync(crash, "destiny", CancellationToken.None);
+        // Windows can keep the dead child's lock file busy for a moment (handle rundown, antivirus scans of the new file): the
+        // recovery under test is the launcher's next start, so give the lock a few seconds to become free instead of one try.
+        GameProfileSession? recovered = null;
+        for (var lockDeadline = DateTime.UtcNow.AddSeconds(10); recovered is null; await Task.Delay(100))
+        {
+            try { recovered = await GameProfileSession.BeginAsync(crash, "destiny", CancellationToken.None); }
+            catch (InvalidOperationException) when (DateTime.UtcNow < lockDeadline) { }
+        }
+        await using var recovery = recovered;
         Check(File.ReadAllText(Path.Combine(crash.GameDirectory, "config", "normal.txt")) == "normal-original", "An actual process kill in phase " + phase + " restores the normal profile");
         if (phase == "active") Check(File.ReadAllText(Path.Combine(crash.ProfileConfigDirectory("destiny-lite"), "config", "lite.txt")) == "edited-before-kill", "An actual killed game preserves its last written profile edits");
     }

@@ -64,6 +64,8 @@ variante tampoco: es de la carpeta compartida, como las partidas.
 dotnet run --project tools/PackUpdaterSmoke -c Release
 dotnet run --project tools/PackUpdaterSmoke -c Release -- --floating-only artifacts/tests/floating
 dotnet run --project tools/PackUpdaterSmoke -c Release -- --data-packages artifacts/tests/data-packages
+# Con red: el mapa publicado de verdad (canal y lotes de Destiny-Assets), en una carpeta temporal; 2 lotes, un número o «all».
+dotnet run --project tools/PackUpdaterSmoke -c Release -- --live-data-packages artifacts/tests/live-map 2
 ./tools/Test-PackVariants.ps1
 ```
 
