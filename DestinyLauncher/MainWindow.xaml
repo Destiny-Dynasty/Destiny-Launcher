@@ -205,7 +205,8 @@
                                 <Button x:Name="CancelDownloadButton" Grid.Column="2" Content="Cancelar" Click="CancelDownload_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Grid>
                             <Grid x:Name="LaunchSteps" Grid.Row="1" Margin="17,0,17,11" Visibility="Collapsed">
-                                <Border Width="1" HorizontalAlignment="Left" Margin="24,13,0,13" IsHitTestVisible="False">
+                                <Border Width="1" HorizontalAlignment="Left" Margin="23.5,13.5,0,13.5"
+                                        IsHitTestVisible="False" UseLayoutRounding="False" SnapsToDevicePixels="False">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                             <GradientStop Color="#8F7943" Offset="0"/>
@@ -244,8 +245,9 @@
                                                     </Border>
                                                     <Border Width="3" HorizontalAlignment="Left" Background="#F4C478" CornerRadius="2,0,0,2"/>
                                                 </Grid>
-                                                <Grid Width="30" Height="27" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Ellipse Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
+                                                <Canvas Width="30" Height="27" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        UseLayoutRounding="False" SnapsToDevicePixels="False" IsHitTestVisible="False">
+                                                    <Ellipse Width="30" Height="27" Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
                                                         <Ellipse.Fill>
                                                             <RadialGradientBrush>
                                                                 <GradientStop Color="#88EDB354" Offset=".47"/>
@@ -253,11 +255,12 @@
                                                             </RadialGradientBrush>
                                                         </Ellipse.Fill>
                                                     </Ellipse>
-                                                    <Ellipse Width="{Binding MarkerSize}" Height="{Binding MarkerSize}" Fill="{Binding MarkerFill}"
+                                                    <Ellipse x:Name="StepRing" Canvas.Left="{Binding MarkerLeft}" Canvas.Top="{Binding MarkerTop}"
+                                                             Width="{Binding MarkerSize}" Height="{Binding MarkerSize}" Fill="{Binding MarkerFill}"
                                                              Stroke="{Binding Outline}" StrokeThickness="{Binding MarkerStroke}"/>
-                                                    <Path Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{Binding Glyph}"
+                                                    <Path x:Name="StepGlyph" Canvas.Left="9" Canvas.Top="7.5" Stretch="None" Data="{Binding Glyph}"
                                                           Stroke="{Binding Accent}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                                                </Grid>
+                                                </Canvas>
                                                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,14,0"/>
                                                 <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Accent}" FontSize="12" VerticalAlignment="Center" Margin="0,0,9,0"/>
                                             </Grid>

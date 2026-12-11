@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using DestinyLauncher;
 using DestinyLauncher.Services;
 
@@ -23,14 +25,28 @@ internal static partial class Program
         var rowHighlights = Descendants<Grid>(steps).Where(row => row.Name == "ActiveStepBackground").ToArray();
         Assert(rowHighlights.Length == 3 && !rowHighlights[0].IsVisible && rowHighlights[1].IsVisible && !rowHighlights[2].IsVisible,
             "Only the current download step is highlighted in the rendered timeline");
+        foreach (var scale in new[] { 1d, 1.25, 1.5, 1.75, 2 })
+        {
+            var sample = new StackPanel { UseLayoutRounding = true };
+            foreach (var item in steps.Items)
+                sample.Children.Add(new ContentPresenter { ContentTemplate = steps.ItemTemplate, Content = item });
+            VisualTreeHelper.SetRootDpi(sample, new DpiScale(scale, scale));
+            sample.Measure(new Size(683, 81));
+            sample.Arrange(new Rect(0, 0, 683, 81));
+            await Idle();
+            sample.UpdateLayout();
+            AssertDownloadMarkerCenters(sample, $"at {scale:P0} layout scaling");
+        }
         Capture(owner, "windows-download");
         Capture(owner, "windows-download-panel", 1.5, footer);
+        Capture(owner, "windows-download-panel-125", 1.25, footer);
         owner.Width = 760;
         owner.Height = 500;
         await Idle();
         var footerBounds = footer.TransformToAncestor(owner).TransformBounds(new Rect(footer.RenderSize));
         Assert(footerBounds.Bottom <= owner.ActualHeight && rowHighlights[1].IsVisible,
             "The complete download panel fits the compact launcher");
+        AssertDownloadMarkerCenters(steps, "in the compact launcher");
         Capture(owner, "windows-download-compact");
         owner.EndAuditProgress();
         owner.Width = 1000;
@@ -46,5 +62,22 @@ internal static partial class Program
         Capture(dialog, "windows-sessions");
         dialog.Close();
         owner.Close();
+    }
+
+    private static void AssertDownloadMarkerCenters(FrameworkElement steps, string layout)
+    {
+        var rings = Descendants<Ellipse>(steps).Where(ring => ring.Name == "StepRing").ToArray();
+        var glyphs = Descendants<System.Windows.Shapes.Path>(steps).Where(glyph => glyph.Name == "StepGlyph").ToArray();
+        Assert(rings.Length == 3 && glyphs.Length == 3, $"All download markers render {layout}");
+        for (var index = 0; index < 2; index++)
+        {
+            var ring = rings[index];
+            var glyph = glyphs[index];
+            var bounds = glyph.RenderedGeometry.Bounds;
+            var ringCenter = ring.TranslatePoint(new Point(ring.ActualWidth / 2, ring.ActualHeight / 2), steps);
+            var glyphCenter = glyph.TranslatePoint(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2), steps);
+            Assert((ringCenter - glyphCenter).Length < .05,
+                $"Download step {index + 1} glyph is centered in its ring {layout} (ring {ringCenter}, glyph {glyphCenter})");
+        }
     }
 }

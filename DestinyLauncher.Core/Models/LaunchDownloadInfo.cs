@@ -70,6 +70,9 @@ internal sealed record LaunchStep(string Title, string Status)
 {
     public bool Active => Status is "Descargando" or "Preparando" or "Comprobando";
     public int MarkerSize => Active ? 19 : 16;
+    // The ring and the 12-unit glyph share the center of the 30 × 27 canvas.
+    public double MarkerLeft => (30 - MarkerSize) / 2d;
+    public double MarkerTop => (27 - MarkerSize) / 2d;
     public double MarkerStroke => Active ? 1.5 : 1;
     public string MarkerFill => Active ? "#312617" : "#181914";
     public string Outline => Status switch
@@ -89,8 +92,8 @@ internal sealed record LaunchStep(string Title, string Status)
     public string Glyph => Status switch
     {
         "Completado" => "M 2,6 L 5,9 10,3",
-        "Descargando" => "M 6,1.5 V 7.6 M 3.4,5.1 L 6,7.6 8.6,5.1 M 2.9,10.2 H 9.1",
-        "Comprobando" or "Preparando" => "M 6,2 V 6 L 8.5,7.5",
+        "Descargando" => "M 6,1.7 V 7.8 M 3.4,5.3 L 6,7.8 8.6,5.3 M 2.9,10.3 H 9.1",
+        "Comprobando" or "Preparando" => "M 6,2 A 4,4 0 1 1 6,10 A 4,4 0 1 1 6,2 M 6,3.7 V 6 L 7.7,7",
         "Sin actualizar" => "M 6,2 V 7 M 6,9.5 V 10",
         "Omitido" => "M 3,6 H 9",
         _ => "M 0,0"
