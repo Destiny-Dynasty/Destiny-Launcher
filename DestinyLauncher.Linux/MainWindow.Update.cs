@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DestinyLauncher.Services;
 
@@ -6,10 +5,21 @@ namespace DestinyLauncher.Linux;
 
 public sealed partial class MainWindow
 {
+    private Task ShowUpdatePreviewAsync()
+    {
+        var release = new LauncherRelease(1, "1.3.1", "linux-x64", "", 86_400_000, "",
+            ["Recuperación automática del registro del modpack.", "Actualizaciones de Linux instaladas desde el launcher."]);
+        var dialog = new UpdateWindow(new Version(1, 3, 0), release,
+            (_, _) => Task.FromCanceled<string>(new CancellationToken(true)),
+            _ => Task.CompletedTask, () => { });
+        _activeDialog = dialog;
+        return ShowOwnedDialogAsync(dialog);
+    }
+
     private async Task CheckLauncherUpdateAsync()
     {
         if (App.IsLocalTestBuild) return;
-        if (!OperatingSystem.IsLinux() || AppContext.BaseDirectory.TrimEnd('/') != "/opt/destiny-launcher") return;
+        if (!OperatingSystem.IsLinux() || AppContext.BaseDirectory.TrimEnd('/') != LinuxUpdateInstaller.PackageDirectory) return;
         var platform = RuntimeInformation.ProcessArchitecture switch
         {
             Architecture.X64 => "linux-x64",
@@ -25,19 +35,14 @@ public sealed partial class MainWindow
             if (release is null || _uiLifetime.IsCancellationRequested) return;
             // Avoid interrupting a game, settings edit or another dialog. The next launch retries.
             if (_isBusy || _activeDialog is not null || _page == "settings") return;
-            if (!await ConfirmAsync("Actualización disponible", $"Hay una nueva versión de Destiny Launcher ({release.Version}). Se descargará el paquete verificado y se abrirá el instalador del sistema.", "Descargar", "Ahora no")) return;
-            SetBusy(true, "Descargando actualización del launcher…");
-            try
-            {
-                var path = await updater.DownloadAsync(release, new Progress<double>(), _uiLifetime.Token);
-                var info = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
-                info.ArgumentList.Add(path);
-                using var process = Process.Start(info) ?? throw new InvalidOperationException("No se pudo abrir el instalador del sistema.");
-                await process.WaitForExitAsync(_uiLifetime.Token);
-                if (process.ExitCode != 0) throw new InvalidOperationException("El sistema no pudo abrir el paquete. Puedes encontrarlo en " + path);
-                SetStatus("Actualización descargada", "Termina la instalación en el gestor de aplicaciones y vuelve a abrir el launcher.");
-            }
-            finally { SetBusy(false); }
+            var log = new AppLogger(_launcher.Paths);
+            var dialog = new UpdateWindow(updater.CurrentVersion, release,
+                (progress, token) => updater.DownloadAsync(release, progress, token),
+                package => LinuxUpdateInstaller.InstallAsync(package, release, log),
+                LinuxUpdateInstaller.Restart);
+            _activeDialog = dialog;
+            await ShowOwnedDialogAsync(dialog);
+            if (dialog.Restarted) Close();
         }
         catch (OperationCanceledException) when (_uiLifetime.IsCancellationRequested) { }
         catch (Exception ex)

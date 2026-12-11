@@ -4,7 +4,7 @@ umask 022
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rid="${1:-linux-x64}"
-version="${2:-1.2.0}"
+version="${2:-1.3.1}"
 case "$rid" in
   linux-x64) deb_arch="amd64" ;;
   linux-arm64) deb_arch="arm64" ;;
@@ -49,6 +49,7 @@ exec /opt/destiny-launcher/DestinyLauncher.Linux "$@"
 WRAPPER
 install -m 0644 "$repo_root/DestinyLauncher.Linux/packaging/destiny-launcher.desktop" \
   "$payload/usr/share/applications/destiny-launcher.desktop"
+install -m 0755 "$repo_root/DestinyLauncher.Linux/packaging/install-update" "$payload/opt/destiny-launcher/install-update"
 install -m 0644 "$repo_root/DestinyLauncher.Linux/packaging/com.destinydynasty.Launcher.metainfo.xml" \
   "$payload/usr/share/metainfo/com.destinydynasty.Launcher.metainfo.xml"
 install -m 0644 "$repo_root/DestinyLauncher/Assets/experiment/obsidian-gold-v1/destiny-emblem.png" \
@@ -64,7 +65,7 @@ Priority: optional
 Architecture: $deb_arch
 Maintainer: Destiny Dynasty contributors
 Homepage: https://github.com/Destiny-Dynasty/Destiny-Launcher
-Depends: libx11-6, libice6, libsm6, libfontconfig1, fonts-liberation, xdg-utils, libsecret-tools, gnome-keyring, libvlc5, libvlccore9, vlc-plugin-base, vlc-plugin-video-output, pkexec, dpkg
+Depends: libx11-6, libice6, libsm6, libfontconfig1, fonts-liberation, xdg-utils, libsecret-tools, gnome-keyring, libvlc5, libvlccore9, vlc-plugin-base, vlc-plugin-video-output, pkexec, dpkg, apt
 Description: Destiny Launcher para Minecraft
  Instala y actualiza los modpacks de Destiny Dynasty y prepara Minecraft Java
  para jugar desde un launcher de escritorio.

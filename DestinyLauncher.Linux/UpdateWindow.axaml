@@ -1,0 +1,81 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DestinyLauncher.Linux.UpdateWindow"
+        Title="Actualizar Destiny Launcher" Width="760" Height="490"
+        WindowDecorations="None" WindowStartupLocation="CenterScreen"
+        CanResize="False" Background="#10100F" Foreground="#F2EBDD"
+        FontFamily="Segoe UI, Noto Sans, Liberation Sans">
+  <Border BorderThickness="1" BorderBrush="#34352B" Background="#10100F">
+    <Grid ColumnDefinitions="190,*">
+      <Grid ClipToBounds="True">
+        <Image Source="avares://DestinyLauncher.Linux/Assets/Video/reino-poster.jpg" Stretch="UniformToFill" Opacity=".65"/>
+        <Border>
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+              <GradientStop Color="#6010100F"/>
+              <GradientStop Color="#C010100F" Offset=".45"/>
+              <GradientStop Color="#FF10100F" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+        <Image Source="avares://DestinyLauncher.Linux/Assets/experiment/obsidian-gold-v1/Combination-Mark-Destiny.png"
+               Width="154" Height="176" Margin="16,62,16,0" VerticalAlignment="Top" Stretch="Uniform"/>
+        <StackPanel Margin="24,0,20,26" VerticalAlignment="Bottom">
+          <Border Width="28" Height="1" Background="#77603B" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+          <TextBlock Text="DESTINY LAUNCHER" FontSize="10" FontWeight="SemiBold" Foreground="#D6A953"/>
+          <TextBlock x:Name="CurrentVersion" FontSize="11" Foreground="#A8A18E" Margin="0,6,0,0"/>
+        </StackPanel>
+        <Border Width="1" Background="#34352B" HorizontalAlignment="Right"/>
+      </Grid>
+      <Grid Grid.Column="1" RowDefinitions="44,Auto,*,Auto">
+        <Grid Background="Transparent" PointerPressed="Header_PointerPressed">
+          <TextBlock Text="Actualización del launcher" Foreground="#A8A18E" FontSize="11" Margin="28,0,55,0" VerticalAlignment="Center"/>
+        </Grid>
+        <Button x:Name="CloseButton" Content="×" FontSize="20" Classes="chrome close" HorizontalAlignment="Right"
+                VerticalAlignment="Top" AutomationProperties.Name="Cerrar aviso" Click="Cancel_Click"/>
+        <StackPanel Grid.Row="1" Margin="28,20,28,22">
+          <TextBlock Text="Actualizar launcher" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="28" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,12,0,0">
+            <Border BorderBrush="#77603B" BorderThickness="1" CornerRadius="4" Background="#1C1D18" Padding="9,4">
+              <TextBlock x:Name="ReleaseVersion" Foreground="#E2C58B" FontSize="12"/>
+            </Border>
+            <TextBlock x:Name="DownloadSize" Foreground="#A8A18E" FontSize="12" VerticalAlignment="Center"/>
+          </StackPanel>
+        </StackPanel>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="28,0,22,20">
+          <StackPanel x:Name="ChangelogSection">
+            <TextBlock Text="NOVEDADES" Foreground="#D6A953" FontWeight="SemiBold" FontSize="10" Margin="0,0,0,14"/>
+            <ItemsControl x:Name="ChangelogItems" AutomationProperties.Name="Novedades de esta versión">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="18,*" Margin="0,0,6,13">
+                    <Border Width="4" Height="4" CornerRadius="2" Background="#D6A953" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" Foreground="#B3AC9E" FontSize="13" LineHeight="20"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="3" Background="#1C1D18" BorderBrush="#34352B" BorderThickness="0,1,0,0" Padding="28,18,28,22">
+          <StackPanel>
+            <StackPanel x:Name="ProgressSection" IsVisible="False" Margin="0,0,0,20">
+              <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                <TextBlock x:Name="Status" Foreground="#B3AC9E" TextWrapping="Wrap" FontSize="12"
+                           AutomationProperties.LiveSetting="Polite" Margin="0,0,12,0"/>
+                <TextBlock x:Name="Percentage" Grid.Column="1" Foreground="#E2C58B" FontSize="12"/>
+              </Grid>
+              <ProgressBar x:Name="DownloadProgress" Minimum="0" Maximum="1" Height="4" Foreground="#D6A953"/>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+              <Button x:Name="CancelButton" Content="Cancelar" Classes="dialog" Height="44" MinWidth="108"
+                      HorizontalAlignment="Left" Click="Cancel_Click" IsCancel="True"/>
+              <Button x:Name="UpdateButton" Grid.Column="1" Content="Actualizar" Classes="gold" Height="44"
+                      MinWidth="166" Click="Update_Click"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

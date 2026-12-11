@@ -25,6 +25,7 @@ internal static class Program
         Directory.CreateDirectory(_output);
         AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();
         if (args.Contains("--video-only")) return VideoAudit.Run(_output);
+        if (args.Contains("--update-ui-only")) return UpdateWindowAudit.Run();
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {

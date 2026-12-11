@@ -78,14 +78,21 @@ jobs:
           dotnet run --project tools/PackUpdaterSmoke -c Release -- artifacts/ci/linux-packs
           dotnet run --project tools/PackUpdaterSmoke -c Release -- --data-packages artifacts/ci/linux-data-packages
           dotnet build DestinyLauncher.Linux/DestinyLauncher.Linux.csproj -c Release
-      - name: Render Linux file-access modal
+      - name: Test Linux update dialog and capture previews
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libice6 libsm6 libfontconfig1 fonts-liberation xvfb
           xvfb-run -a dotnet run --project DestinyLauncher.Linux -c Release -- --render-preview artifacts/ci/linux-file-access.png --page file-access
           test -s artifacts/ci/linux-file-access.png
+          xvfb-run -a dotnet run --project tools/LinuxSmoke -c Release -- artifacts/ci/linux-update --update-ui-only
+          xvfb-run -a dotnet run --project DestinyLauncher.Linux -c Release -- --render-preview artifacts/ci/linux-update.png --page update
+          test -s artifacts/ci/linux-update.png
+      - name: Upgrade an installed Debian package in place
+        run: bash tools/test-linux-upgrade.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-file-access-modal
-          path: artifacts/ci/linux-file-access*
+          name: linux-dialog-previews
+          path: |
+            artifacts/ci/linux-file-access*
+            artifacts/ci/linux-update*
           if-no-files-found: error

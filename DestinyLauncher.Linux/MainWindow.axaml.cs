@@ -103,6 +103,7 @@ public sealed partial class MainWindow : Window
                 }
                 else if (App.ExportPage == "add-account") _ = ShowAddAccountAsync();
                 else if (App.ExportPage == "repair") _ = ShowRepairAsync();
+                else if (App.ExportPage == "update") _ = ShowUpdatePreviewAsync();
                 else if (App.ExportPage == "file-access") _ = ShowFileAccessFailureAsync(new ProfileConfigurationAccessException(
                     "/home/jugador/.minecraft/versions/DestinyDynasty/config/opciones-del-modpack.toml", new IOException("Archivo en uso.")));
                 else if (App.ExportPage == "game-menu") GameOptions_Click(null, new RoutedEventArgs());
@@ -157,7 +158,7 @@ public sealed partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Visual target = WindowFrame;
         var size = new Size(Width, Height);
-        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
+        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" or "update" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
         if (App.ExportPage == "game-menu" && GameOptionsButton.ContextMenu is { } menu) { target = menu; size = menu.Bounds.Size; }
         using var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height)), new Vector(96, 96));
         bitmap.Render(target);

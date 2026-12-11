@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export DEBIAN_FRONTEND=noninteractive
+
+[ "$#" -eq 3 ] || exit 2
+package=$1
+expected_hash=$2
+expected_version=$3
+case "$expected_hash" in *[!0-9a-f]*|'') exit 2;; esac
+[ "${#expected_hash}" -eq 64 ] || exit 2
+case "$expected_version" in *[!0-9.]*|'') exit 2;; esac
+
+installed=$(/usr/bin/dpkg-query -W -f='${Version}' destiny-launcher)
+[ "$(/usr/bin/dpkg-query -W -f='${Status}' destiny-launcher)" = 'install ok installed' ]
+/usr/bin/dpkg --compare-versions "$installed" le "$expected_version"
+
+# apt reads only our private snapshot, after it has been verified. A change to
+# the original download after verification cannot change what apt installs.
+stage=$(/usr/bin/mktemp -d /tmp/destiny-update.XXXXXXXX)
+trap '/usr/bin/rm -rf -- "$stage"' EXIT
+/usr/bin/cp -- "$package" "$stage/update.deb"
+printf '%s  %s\n' "$expected_hash" "$stage/update.deb" | /usr/bin/sha256sum --check --status
+[ "$(/usr/bin/dpkg-deb -f "$stage/update.deb" Package)" = destiny-launcher ]
+[ "$(/usr/bin/dpkg-deb -f "$stage/update.deb" Version)" = "$expected_version" ]
+[ "$(/usr/bin/dpkg-deb -f "$stage/update.deb" Architecture)" = "$(/usr/bin/dpkg --print-architecture)" ]
+
+if /usr/bin/dpkg --compare-versions "$installed" lt "$expected_version"; then
+    # The verified package is public. Make it readable to apt's sandbox user.
+    /usr/bin/chmod 0755 "$stage"
+    /usr/bin/chmod 0644 "$stage/update.deb"
+    /usr/bin/apt-get -y --only-upgrade --no-remove -o DPkg::Lock::Timeout=15 install "$stage/update.deb"
+fi
+[ "$(/usr/bin/dpkg-query -W -f='${Status}' destiny-launcher)" = 'install ok installed' ]
+[ "$(/usr/bin/dpkg-query -W -f='${Version}' destiny-launcher)" = "$expected_version" ]
