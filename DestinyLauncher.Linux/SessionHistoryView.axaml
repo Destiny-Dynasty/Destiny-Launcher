@@ -29,6 +29,12 @@
       <Grid ClipToBounds="True" ColumnDefinitions="2.08*,1,*">
         <Canvas Grid.ColumnSpan="3" Width="180" Height="180" Margin="12,17,0,0" HorizontalAlignment="Left"
                 VerticalAlignment="Center" Opacity=".38" IsHitTestVisible="False" UseLayoutRounding="False">
+          <Canvas.OpacityMask>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+              <GradientStop Color="#FFFFFFFF" Offset=".48"/>
+              <GradientStop Color="#00FFFFFF" Offset="1"/>
+            </LinearGradientBrush>
+          </Canvas.OpacityMask>
           <Path Data="{Binding Dial}" Stroke="#766139" StrokeThickness="1.1"/>
           <Path Data="{Binding Hands}" Fill="#765F36" Stroke="#887142" StrokeThickness=".8"/>
         </Canvas>
@@ -56,7 +62,7 @@
     </Grid>
 
     <Grid Grid.Row="3">
-      <ScrollViewer x:Name="SessionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+      <ScrollViewer x:Name="SessionScroll" AllowAutoHide="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                     AutomationProperties.Name="Historial de sesiones">
         <ItemsControl ItemsSource="{Binding History}">
           <ItemsControl.ItemTemplate>

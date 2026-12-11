@@ -34,6 +34,12 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="2.08*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Canvas Grid.ColumnSpan="3" Width="180" Height="180" Margin="12,17,0,0" HorizontalAlignment="Left"
                 VerticalAlignment="Center" Opacity=".38" IsHitTestVisible="False" UseLayoutRounding="False">
+          <Canvas.OpacityMask>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+              <GradientStop Color="#FFFFFFFF" Offset=".48"/>
+              <GradientStop Color="#00FFFFFF" Offset="1"/>
+            </LinearGradientBrush>
+          </Canvas.OpacityMask>
           <Path Data="{Binding Dial}" Stroke="#766139" StrokeThickness="1.1"/>
           <Path Data="{Binding Hands}" Fill="#765F36" Stroke="#887142" StrokeThickness=".8"/>
         </Canvas>
