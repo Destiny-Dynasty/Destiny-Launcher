@@ -170,7 +170,7 @@ internal static class LauncherFeaturesAudit
             && activity.GetProperty("details").GetString() == "En el Launcher"
             && buttons.GetArrayLength() == 2
             && buttons[0].GetProperty("label").GetString() == "Abrir launcher"
-            && buttons[0].GetProperty("url").GetString() == "https://destinydynasty.site/abrir-launcher?abrir=1"
+            && buttons[0].GetProperty("url").GetString() == "https://destinydynasty.site/?abrir-launcher=1"
             && buttons[1].GetProperty("label").GetString() == "Sitio web"
             && buttons[1].GetProperty("url").GetString() == "https://destinydynasty.site"
             && activity.GetProperty("timestamps").GetProperty("start").GetInt64() > 0, "Discord receives the launcher activity and the two HTTPS buttons");

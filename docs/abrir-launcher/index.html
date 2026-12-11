@@ -39,7 +39,7 @@
       target.href = 'destiny-launcher://' + section;
       if (section !== 'inicio') target.textContent = 'Abrir ' + names.get(section);
       for (const link of document.querySelectorAll('nav a')) link.hidden = link.href === target.href;
-      if (query.get('abrir') === '1') location.href = target.href;
+      if (query.get('abrir-launcher') === '1' || query.get('abrir') === '1') location.href = target.href;
     }
   </script>
 </body>
