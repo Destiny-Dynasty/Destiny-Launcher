@@ -24,7 +24,7 @@ internal static partial class Program
         Assert(rowHighlights.Length == 3 && !rowHighlights[0].IsVisible && rowHighlights[1].IsVisible && !rowHighlights[2].IsVisible,
             "Only the current download step is highlighted in the rendered timeline");
         Capture(owner, "windows-download");
-        Capture(footer, "windows-download-panel", 1.5);
+        Capture(owner, "windows-download-panel", 1.5, footer);
         owner.Width = 760;
         owner.Height = 500;
         await Idle();

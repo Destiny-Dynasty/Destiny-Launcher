@@ -69,6 +69,9 @@ internal sealed partial class LaunchDownloadInfo
 internal sealed record LaunchStep(string Title, string Status)
 {
     public bool Active => Status is "Descargando" or "Preparando" or "Comprobando";
+    public int MarkerSize => Active ? 19 : 16;
+    public double MarkerStroke => Active ? 1.5 : 1;
+    public string MarkerFill => Active ? "#312617" : "#181914";
     public string Outline => Status switch
     {
         "Completado" => "#8F7943",
@@ -86,7 +89,7 @@ internal sealed record LaunchStep(string Title, string Status)
     public string Glyph => Status switch
     {
         "Completado" => "M 2,6 L 5,9 10,3",
-        "Descargando" => "M 6,2 V 8 M 3.5,5.5 L 6,8 8.5,5.5 M 3,10 H 9",
+        "Descargando" => "M 6,1.5 V 7.6 M 3.4,5.1 L 6,7.6 8.6,5.1 M 2.9,10.2 H 9.1",
         "Comprobando" or "Preparando" => "M 6,2 V 6 L 8.5,7.5",
         "Sin actualizar" => "M 6,2 V 7 M 6,9.5 V 10",
         "Omitido" => "M 3,6 H 9",

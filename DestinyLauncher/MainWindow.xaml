@@ -190,7 +190,7 @@
                                         <Setter Property="Margin" Value="26,14,26,15"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Visibility, ElementName=LaunchSteps}" Value="Visible">
-                                                <Setter Property="Margin" Value="26,15,26,6"/>
+                                                <Setter Property="Margin" Value="26,15,26,5"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -205,11 +205,11 @@
                                 <Button x:Name="CancelDownloadButton" Grid.Column="2" Content="Cancelar" Click="CancelDownload_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Grid>
                             <Grid x:Name="LaunchSteps" Grid.Row="1" Margin="17,0,17,11" Visibility="Collapsed">
-                                <Border Width="1" HorizontalAlignment="Left" Margin="26,15,0,15" IsHitTestVisible="False">
+                                <Border Width="1" HorizontalAlignment="Left" Margin="24,13,0,13" IsHitTestVisible="False">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                             <GradientStop Color="#8F7943" Offset="0"/>
-                                            <GradientStop Color="#8F7943" Offset=".5"/>
+                                            <GradientStop Color="#9D8045" Offset=".64"/>
                                             <GradientStop Color="#565248" Offset="1"/>
                                         </LinearGradientBrush>
                                     </Border.Background>
@@ -217,40 +217,49 @@
                                 <ItemsControl x:Name="LaunchStepRows">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Grid Height="30">
+                                            <Grid Height="27">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="53"/>
+                                                    <ColumnDefinition Width="48"/>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <Grid x:Name="ActiveStepBackground" Grid.ColumnSpan="3" Margin="0,2"
                                                       Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
-                                                    <Border CornerRadius="4" BorderThickness="1" BorderBrush="#748F6B35">
+                                                    <Border CornerRadius="4" BorderThickness="1" BorderBrush="#8A97703C">
                                                         <Border.Background>
                                                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                                                                 <GradientStop Color="#46CA9A49" Offset="0"/>
-                                                                <GradientStop Color="#24BA8B3B" Offset=".14"/>
-                                                                <GradientStop Color="#1DBA8B3B" Offset="1"/>
+                                                                <GradientStop Color="#2CBA8B3B" Offset=".12"/>
+                                                                <GradientStop Color="#22BA8B3B" Offset="1"/>
                                                             </LinearGradientBrush>
                                                         </Border.Background>
                                                     </Border>
-                                                    <Border Width="2" HorizontalAlignment="Left" Background="#F3C06B" CornerRadius="2,0,0,2"/>
+                                                    <Border Width="30" HorizontalAlignment="Left" CornerRadius="4,0,0,4">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                <GradientStop Color="#54F1B95C" Offset="0"/>
+                                                                <GradientStop Color="#00F1B95C" Offset="1"/>
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+                                                    <Border Width="3" HorizontalAlignment="Left" Background="#F4C478" CornerRadius="2,0,0,2"/>
                                                 </Grid>
-                                                <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Grid Width="30" Height="27" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <Ellipse Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
                                                         <Ellipse.Fill>
                                                             <RadialGradientBrush>
-                                                                <GradientStop Color="#A0EDB354" Offset=".48"/>
+                                                                <GradientStop Color="#88EDB354" Offset=".47"/>
                                                                 <GradientStop Color="#00EDB354" Offset="1"/>
                                                             </RadialGradientBrush>
                                                         </Ellipse.Fill>
                                                     </Ellipse>
-                                                    <Ellipse Width="18" Height="18" Fill="#1A1914" Stroke="{Binding Outline}" StrokeThickness="1.2"/>
+                                                    <Ellipse Width="{Binding MarkerSize}" Height="{Binding MarkerSize}" Fill="{Binding MarkerFill}"
+                                                             Stroke="{Binding Outline}" StrokeThickness="{Binding MarkerStroke}"/>
                                                     <Path Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{Binding Glyph}"
                                                           Stroke="{Binding Accent}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                                 </Grid>
-                                                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="5,0,14,0"/>
-                                                <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Accent}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,14,0"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Accent}" FontSize="12" VerticalAlignment="Center" Margin="0,0,9,0"/>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
