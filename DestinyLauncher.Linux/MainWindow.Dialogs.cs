@@ -239,15 +239,21 @@ public sealed partial class MainWindow
         var button = new Button { Content = text, MinWidth = 108, Height = 40, Padding = new Thickness(16, 8) };
         button.Classes.Add(primary ? "gold" : "dialog"); return button;
     }
-    private Window CreateDialog(string title, Control body, double width, double height)
+    private Window CreateDialog(string title, Control body, double width, double height, string? headingGlyph = null)
     {
         var dialog = new Window { Title = title, Width = Math.Ceiling(width * RenderScaling) / RenderScaling, Height = Math.Ceiling(height * RenderScaling) / RenderScaling, CanResize = false, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, WindowDecorations = WindowDecorations.None,
             Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = Brush("#F2EBDD"), FontFamily = new FontFamily("Segoe UI, Noto Sans, Liberation Sans, DejaVu Sans") };
-        var layout = new Grid { RowDefinitions = new RowDefinitions("48,*") };
+        var layout = new Grid { RowDefinitions = new RowDefinitions(headingGlyph is null ? "48,*" : "51,*") };
         var header = new Grid { Background = Brushes.Transparent };
         header.PointerPressed += (_, e) => { if (e.GetCurrentPoint(dialog).Properties.IsLeftButtonPressed) dialog.BeginMoveDrag(e); };
-        header.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Georgia, Liberation Serif, DejaVu Serif"), FontSize = 18, Margin = new Thickness(24, 0, 55, 0), VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Georgia, Liberation Serif, DejaVu Serif"),
+            FontSize = headingGlyph is null ? 18 : 25, Margin = new Thickness(headingGlyph is null ? 24 : 73, 0, 55, 0), VerticalAlignment = VerticalAlignment.Center });
+        if (headingGlyph is not null)
+            header.Children.Add(new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(headingGlyph), Stroke = Brush("#E2C58B"),
+                StrokeThickness = 1.8, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+                Width = 24, Height = 24, Stretch = Stretch.Uniform, Margin = new Thickness(32, 0, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
         var close = new Button { Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0 0L14 14M14 0L0 14"), Width = 14, Height = 14, Stroke = Brush("#B3AC9E"), StrokeThickness = 1.4 },
             Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         close.Classes.Add("chrome"); close.Classes.Add("close"); close.Click += (_, _) => dialog.Close(); header.Children.Add(close);

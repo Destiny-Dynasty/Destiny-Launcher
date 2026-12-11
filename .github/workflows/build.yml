@@ -92,6 +92,8 @@ jobs:
           done
           xvfb-run -a -s "-screen 0 1600x1000x24 -dpi 144" dotnet run --project DestinyLauncher.Linux -c Release --no-build -- --render-preview artifacts/ci/linux-download-compact.png --page download --size 821x561
           test -s artifacts/ci/linux-download-compact.png
+          xvfb-run -a -s "-screen 0 680x510x24" dotnet run --project DestinyLauncher.Linux -c Release --no-build -- --render-preview artifacts/ci/linux-sessions-compact.png --page sessions
+          test -s artifacts/ci/linux-sessions-compact.png
       - name: Upgrade an installed Debian package in place
         run: bash tools/test-linux-upgrade.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -101,6 +103,6 @@ jobs:
             artifacts/ci/linux-file-access*
             artifacts/ci/linux-update*
             artifacts/ci/linux-download*.png
-            artifacts/ci/linux-sessions.png
+            artifacts/ci/linux-sessions*.png
             artifacts/ci/linux-settings.png
           if-no-files-found: error

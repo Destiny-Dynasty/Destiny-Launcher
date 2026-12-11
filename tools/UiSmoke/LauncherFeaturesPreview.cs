@@ -59,8 +59,35 @@ internal static partial class Program
         var dialog = owner.CreateSessionsDialog(summary, "Jugador");
         dialog.Show();
         await Task.Delay(350);
+        var historyTexts = Descendants<TextBlock>(dialog).Where(text => text.IsVisible).Select(text => text.Text).ToArray();
+        Assert(historyTexts.Contains("2 h 25 min") && historyTexts.Contains("Sesiones iniciadas")
+            && historyTexts.Contains("59 min 10 s") && historyTexts.Contains("Error de arranque (1)"), "Session summary and row results render independently");
         Capture(dialog, "windows-sessions");
+        Capture(dialog, "windows-sessions-150", 1.5);
         dialog.Close();
+
+        var longHistory = summary with { History = Enumerable.Range(0, 12).Select(index =>
+            summary.History[index % 3] with { Started = now.AddDays(-index) }).ToArray() };
+        var compact = owner.CreateSessionsDialog(longHistory, "Jugador");
+        compact.Width = 630;
+        compact.Height = 458;
+        compact.Show();
+        await Task.Delay(350);
+        var scroll = Descendants<SessionHistoryView>(compact).Select(view => (ScrollViewer)view.FindName("SessionScroll")).Single();
+        var close = Descendants<Button>(compact).Single(button => button.IsDefault);
+        var closeBounds = close.TransformToAncestor(compact).TransformBounds(new Rect(close.RenderSize));
+        Assert(scroll.ExtentHeight > scroll.ViewportHeight && scroll.ViewportHeight > 0 && closeBounds.Bottom <= compact.ActualHeight,
+            "Long histories scroll in compact mode while Close stays in view");
+        Capture(compact, "windows-sessions-compact");
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(!compact.IsVisible, "The session history closes from its action button");
+
+        var empty = owner.CreateSessionsDialog(new LocalSessions.Summary(0, 0, []), null);
+        empty.Show();
+        await Task.Delay(350);
+        Assert(Descendants<TextBlock>(empty).Any(text => text.IsVisible && text.Text.StartsWith("Todavía no hay sesiones")),
+            "The empty history explains where the user's sessions will appear");
+        empty.Close();
         owner.Close();
     }
 

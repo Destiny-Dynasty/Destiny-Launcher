@@ -1,6 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using DestinyLauncher.Models;
 using DestinyLauncher.Services;
 
@@ -57,39 +55,8 @@ public partial class MainWindow
     internal Window CreateSessionsDialog(LocalSessions.Summary summary, string? player)
     {
         var dialog = new Window { Owner = this };
-        var body = new DockPanel { Margin = new Thickness(24, 18, 24, 20) };
-        var heading = new StackPanel { Margin = new Thickness(0, 0, 0, 15) };
-        TextBlock Text(string text, double size, string tone = "Ink") =>
-            new() { Text = text, FontSize = size, Foreground = Brush(tone), TextWrapping = TextWrapping.Wrap };
-        heading.Children.Add(Text(string.IsNullOrWhiteSpace(player) ? "Perfil actual" : player, 13, "Muted"));
-        var time = Text(LocalSessions.Duration(summary.Seconds), 29, "GoldBright"); time.Margin = new Thickness(0, 4, 0, 2);
-        heading.Children.Add(time);
-        heading.Children.Add(Text($"Tiempo de juego · {summary.Played} sesiones iniciadas", 12, "Muted"));
-        var label = Text("HISTORIAL DE SESIONES", 11, "Gold"); label.Margin = new Thickness(0, 18, 0, 0);
-        heading.Children.Add(label);
-        DockPanel.SetDock(heading, Dock.Top); body.Children.Add(heading);
-        var close = ProfileDialog.DialogButton("Cerrar", true); close.IsDefault = true; close.HorizontalAlignment = HorizontalAlignment.Right;
-        close.Margin = new Thickness(0, 12, 0, 0); close.Click += (_, _) => dialog.Close();
-        DockPanel.SetDock(close, Dock.Bottom); body.Children.Add(close);
-        var list = new StackPanel();
-        if (summary.History.Length == 0) list.Children.Add(Text("Todavía no hay sesiones guardadas para este perfil.", 13, "Muted"));
-        foreach (var session in summary.History)
-        {
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var entry = new StackPanel();
-            entry.Children.Add(Text(session.Edition, 13));
-            entry.Children.Add(Text($"{session.Started.ToLocalTime():g}  ·  {LocalSessions.Duration(session.Seconds)}", 11, "Muted"));
-            row.Children.Add(entry);
-            var status = Text(session.ExitCode is { } code && code != 0 ? $"{session.Result} ({code})" : session.Result, 12,
-                session.Result == "Completado" ? "Success" : "GoldBright");
-            status.Margin = new Thickness(10, 0, 0, 0); status.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(status, 1); row.Children.Add(status);
-            list.Children.Add(new Border { Child = row, Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 0, 6),
-                Background = Brush("Panel"), BorderBrush = Brush("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) });
-        }
-        body.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        DialogChrome.Create(dialog, "Tiempo de juego", body, 580, 470);
+        var view = new SessionHistoryView(summary, player);
+        DialogChrome.Create(dialog, "Tiempo de juego", view, 760, 540, SessionHistoryPresentation.ClockIcon);
         return dialog;
     }
 }

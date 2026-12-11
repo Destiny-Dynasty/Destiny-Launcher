@@ -12,7 +12,7 @@ namespace DestinyLauncher;
 
 internal static class DialogChrome
 {
-    internal static void Create(Window owner, string title, UIElement body, double width, double height)
+    internal static void Create(Window owner, string title, UIElement body, double width, double height, string? headingGlyph = null)
     {
         owner.Title = title;
         owner.Width = Math.Min(width, SystemParameters.WorkArea.Width - 24);
@@ -24,16 +24,23 @@ internal static class DialogChrome
         owner.Foreground = (Brush)Application.Current.FindResource("Ink");
         owner.ShowInTaskbar = false;
         owner.UseLayoutRounding = true;
-        WindowChrome.SetWindowChrome(owner, new WindowChrome { CaptionHeight = 48, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
+        var headerHeight = headingGlyph is null ? 48 : 51;
+        WindowChrome.SetWindowChrome(owner, new WindowChrome { CaptionHeight = headerHeight, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
         var frame = new Border { CornerRadius = new CornerRadius(14), Background = new LinearGradientBrush(Color.FromRgb(39, 36, 29), Color.FromRgb(17, 18, 16), 65), BorderBrush = (Brush)Application.Current.FindResource("GoldDim"), BorderThickness = new Thickness(1) };
         var surface = new Grid();
         var grain = new Border { Opacity = .075, IsHitTestVisible = false, Background = new ImageBrush(new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/obsidian-texture.png"))) { Stretch = Stretch.UniformToFill } };
         surface.Children.Add(grain);
         var layout = new Grid();
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(headerHeight) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var bar = new Grid { Background = Brushes.Transparent };
-        bar.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Georgia"), FontSize = 18, Margin = new Thickness(24, 0, 55, 0), VerticalAlignment = VerticalAlignment.Center });
+        bar.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Georgia"), FontSize = headingGlyph is null ? 18 : 25,
+            Margin = new Thickness(headingGlyph is null ? 24 : 73, 0, 55, 0), VerticalAlignment = VerticalAlignment.Center });
+        if (headingGlyph is not null)
+            bar.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(headingGlyph), Stroke = ProfileDialog.ResourceBrush("GoldBright"),
+                StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                Width = 24, Height = 24, Stretch = Stretch.Uniform, Margin = new Thickness(32, 0, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
         var close = new Button { Style = (Style)Application.Current.FindResource("CloseControl"), Content = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L14,14 M14,0 L0,14"), Stroke = ProfileDialog.ResourceBrush("Muted"), StrokeThickness = 1.4, Width = 14, Height = 14, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }, Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Cerrar" };
         AutomationProperties.SetName(close, "Cerrar diálogo");
         WindowChrome.SetIsHitTestVisibleInChrome(close, true);

@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="DestinyLauncher.Linux.SessionHistoryView">
+  <UserControl.Resources>
+    <LinearGradientBrush x:Key="SessionGold" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#FFE1A0" Offset="0"/>
+      <GradientStop Color="#E9BC67" Offset=".55"/>
+      <GradientStop Color="#BC8941" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SessionRule" StartPoint="0%,0%" EndPoint="100%,0%">
+      <GradientStop Color="#287C6335" Offset="0"/>
+      <GradientStop Color="#C0A581" Offset=".46"/>
+      <GradientStop Color="#3F8A734B" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SessionCard" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#C32B2D20" Offset="0"/>
+      <GradientStop Color="#AA131611" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SessionRow" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#A625271F" Offset="0"/>
+      <GradientStop Color="#89171A14" Offset="1"/>
+    </LinearGradientBrush>
+  </UserControl.Resources>
+
+  <Grid Margin="29,12,29,19" RowDefinitions="Auto,Auto,Auto,*,Auto">
+    <TextBlock Text="{Binding Player}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="17" FontStyle="Italic"
+               Foreground="#EBDFCA" TextTrimming="CharacterEllipsis" Margin="4,0,0,8"/>
+
+    <Border Grid.Row="1" Height="108" CornerRadius="10" BorderThickness="1" BorderBrush="#75684F" Background="{StaticResource SessionCard}">
+      <Grid ClipToBounds="True" ColumnDefinitions="2.08*,1,*">
+        <Canvas Grid.ColumnSpan="3" Width="180" Height="180" Margin="12,17,0,0" HorizontalAlignment="Left"
+                VerticalAlignment="Center" Opacity=".38" IsHitTestVisible="False" UseLayoutRounding="False">
+          <Path Data="{Binding Dial}" Stroke="#766139" StrokeThickness="1.1"/>
+          <Path Data="{Binding Hands}" Fill="#765F36" Stroke="#887142" StrokeThickness=".8"/>
+        </Canvas>
+        <StackPanel Margin="78,0,7,0" VerticalAlignment="Center">
+          <Viewbox MaxHeight="57" Margin="4,0" Stretch="Uniform" StretchDirection="DownOnly">
+            <TextBlock Text="{Binding TotalTime}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="52" Foreground="{StaticResource SessionGold}"/>
+          </Viewbox>
+          <TextBlock Text="Tiempo total de juego" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontStyle="Italic" FontSize="15.5"
+                     TextAlignment="Center" TextWrapping="Wrap" Foreground="#EBDFCA" Margin="0,1,0,0"/>
+        </StackPanel>
+        <Border Grid.Column="1" Margin="0,16" Background="#74613D"/>
+        <StackPanel Grid.Column="2" Margin="7,0" VerticalAlignment="Center">
+          <Viewbox MaxHeight="57" Margin="4,0" Stretch="Uniform" StretchDirection="DownOnly">
+            <TextBlock Text="{Binding SessionCount}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="52" Foreground="{StaticResource SessionGold}"/>
+          </Viewbox>
+          <TextBlock Text="{Binding SessionLabel}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontStyle="Italic" FontSize="15.5"
+                     TextAlignment="Center" TextWrapping="Wrap" Foreground="#EBDFCA" Margin="0,1,0,0"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" Margin="1,17,0,11" ColumnDefinitions="Auto,*">
+      <TextBlock Text="HISTORIAL DE SESIONES" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="16" Foreground="#DAB26B"/>
+      <Border Grid.Column="1" Height="1" Margin="12,0,0,0" Background="{StaticResource SessionRule}" VerticalAlignment="Center"/>
+    </Grid>
+
+    <Grid Grid.Row="3">
+      <ScrollViewer x:Name="SessionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    AutomationProperties.Name="Historial de sesiones">
+        <ItemsControl ItemsSource="{Binding History}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border MinHeight="56" Margin="0,0,0,7" Padding="19,8,11,8"
+                      Background="{StaticResource SessionRow}" BorderBrush="#5C5745" BorderThickness="1" CornerRadius="8">
+                <Grid ColumnDefinitions="2.1*,1,1.05*,1,1.22*">
+                  <Grid ColumnDefinitions="50,*">
+                    <Border Width="37" Height="37" CornerRadius="8" BorderBrush="#9B7D43" BorderThickness="1"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" Background="#191C15">
+                      <Grid>
+                        <Image Width="30" Height="30" Source="{Binding $parent[UserControl].Tag}" IsVisible="{Binding UseEmblem}"/>
+                        <Viewbox Width="25" Height="25" IsHitTestVisible="False">
+                          <Canvas Width="24" Height="24" UseLayoutRounding="False">
+                            <Path Data="{Binding EditionIcon}" Fill="{StaticResource SessionGold}"/>
+                            <Path Data="{Binding EditionDetail}" Stroke="#564025" StrokeThickness=".9" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          </Canvas>
+                        </Viewbox>
+                      </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="8,0,8,0" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Edition}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="17" Foreground="#F3E9D6"
+                                 TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Date}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="13" Foreground="#C5B79C"
+                                 TextWrapping="Wrap" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </Grid>
+                  <Border Grid.Column="1" Margin="0,3" Background="#5B5038"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Duration}" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="16" Foreground="#F3E9D6"
+                             Margin="22,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Border Grid.Column="3" Margin="0,3" Background="#5B5038"/>
+                  <Border Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="7,0,0,0"
+                          Padding="10,4" Background="{Binding BadgeFill}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="14">
+                    <Grid ColumnDefinitions="16,*">
+                      <Canvas Width="16" Height="16" VerticalAlignment="Center" UseLayoutRounding="False" IsHitTestVisible="False">
+                        <Path Data="{Binding StatusIcon}" Stroke="{Binding BadgeText}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+                      </Canvas>
+                      <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{Binding BadgeText}"
+                                 VerticalAlignment="Center" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="13.5" TextWrapping="Wrap" Margin="3,0,0,0"/>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <Border IsVisible="{Binding IsEmpty}" VerticalAlignment="Top" Padding="16,16"
+              Background="{StaticResource SessionRow}" BorderBrush="#5C5745" BorderThickness="1" CornerRadius="8">
+        <TextBlock Text="Todavía no hay sesiones guardadas para este perfil." FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="15"
+                   Foreground="#C5B79C" TextWrapping="Wrap"/>
+      </Border>
+    </Grid>
+
+    <StackPanel Grid.Row="4" Margin="0,12,0,0">
+      <Border Height="1" Background="{StaticResource SessionRule}" Margin="0,0,0,15"/>
+      <Button Click="Close_Click" IsDefault="True" Classes="gold" Height="40" MinWidth="126"
+              AutomationProperties.Name="Cerrar" HorizontalAlignment="Right">
+        <TextBlock Text="Cerrar" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="16" FontWeight="SemiBold"/>
+      </Button>
+    </StackPanel>
+  </Grid>
+</UserControl>
