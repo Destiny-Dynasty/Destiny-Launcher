@@ -138,7 +138,7 @@ public sealed class LinuxLauncherService : IDisposable
         var update = await _packUpdater.PrepareForPlayAsync(pack, manifest, _config.InstalledVersion(pack.Slug), progress, cancellationToken);
         await _packUpdater.ApplyAsync(pack, update, progress, cancellationToken);
         _config.SaveInstalled(pack.Slug, manifest.Version, manifest.JavaVersion);
-        _installations.Register(_paths.Instance(pack.Slug));
+        _installations.Register(_paths.Instance(pack.Slug), restoreMissingMarker: true);
         return update;
     }
 

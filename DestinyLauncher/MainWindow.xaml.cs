@@ -153,9 +153,13 @@ public partial class MainWindow : Window
         }
         finally { _updateDialogOpen = false; }
     }
-    private void RegisterCurrentInstances()
+    private void RegisterCurrentInstances(string? launchSlug = null)
     {
-        try { _installationData.RegisterConfigured(_config.InstallDirectory); }
+        try
+        {
+            if (launchSlug is null) _installationData.RegisterConfigured(_config.InstallDirectory);
+            else _installationData.Register(_paths.Instance(launchSlug), restoreMissingMarker: true);
+        }
         catch (Exception ex) { _log.Error("Could not register instance ownership", ex); }
     }
 
@@ -541,6 +545,7 @@ public partial class MainWindow : Window
                 _config.PlayerName = premiumSession.Username!;
                 Refresh();
             }
+            RegisterCurrentInstances(pack.Slug);
             using var session = await _minecraft.PrepareAndLaunchAsync(_config, pack, progress, _lifetime.Token, premiumSession);
             gameStarted = true;
             // A settings write failure after a successful start must never abandon the game

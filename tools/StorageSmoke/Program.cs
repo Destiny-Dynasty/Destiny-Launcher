@@ -107,6 +107,35 @@ await using (var retry = await GameProfileSession.BeginAsync(cancelled, "destiny
     checks.Add("Cancellation releases the shared-directory lock for retry");
 
 var busy = Paths("preparing-uninstall");
+var missingMarker = Paths("missing-instance-marker");
+var registered = missingMarker.GameDirectory;
+var ownership = new InstallationDataService(missingMarker);
+var installMarker = Path.Combine(registered, "destiny-installed.json");
+var ownerMarker = Path.Combine(registered, ".destiny-instance.json");
+var userWorld = Path.Combine(registered, "saves", "world", "level.dat");
+var ownershipIndex = Path.Combine(missingMarker.Root, "installations.json");
+Put(installMarker, "{}");
+Put(userWorld, "world contents");
+ownership.Register(registered);
+var originalOwner = File.ReadAllText(ownerMarker);
+var originalIndex = File.ReadAllText(ownershipIndex);
+File.Delete(ownerMarker);
+await Reject(() => { ownership.PlanGameRemoval(); return Task.CompletedTask; },
+    "Uninstallation planning rejects a missing marker without recreating it");
+Check(!File.Exists(ownerMarker), "Uninstallation planning does not restore ownership");
+File.Delete(installMarker);
+ownership.Register(registered, restoreMissingMarker: true);
+Check(!File.Exists(ownerMarker), "A stale index alone cannot claim a folder without an installed modpack");
+Put(installMarker, "{}");
+ownership.Register(registered, restoreMissingMarker: true);
+Check(File.ReadAllText(ownerMarker) == originalOwner && File.ReadAllText(ownershipIndex) == originalIndex
+    && File.ReadAllText(userWorld) == "world contents", "Launching a registered modpack restores only the missing marker");
+Put(ownerMarker, originalOwner.Replace(ownership.Read().Single().Owner, Guid.NewGuid().ToString("N")));
+var foreignOwner = File.ReadAllText(ownerMarker);
+await Reject(() => { ownership.Register(registered, restoreMissingMarker: true); return Task.CompletedTask; },
+    "Recovery rejects a marker with a conflicting owner");
+Check(File.ReadAllText(ownerMarker) == foreignOwner, "Recovery leaves conflicting ownership intact");
+
 Put(Path.Combine(busy.GameDirectory, "destiny-installed.json"), "{}");
 Put(Path.Combine(busy.GameDirectory, "saves", "keep", "level.dat"), "untouched");
 var busyRemoval = new InstallationDataService(busy);

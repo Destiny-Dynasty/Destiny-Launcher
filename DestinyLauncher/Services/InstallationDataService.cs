@@ -18,20 +18,34 @@ public sealed class InstallationDataService
         RejectLinks(Index);
         return JsonSerializer.Deserialize<List<OwnedInstance>>(File.ReadAllText(Index)) ?? throw new InvalidDataException("Registro de instalaciones inválido.");
     }
-    public void Register(string directory)
+    public void Register(string directory, bool restoreMissingMarker = false)
     {
         directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        if (!File.Exists(Path.Combine(directory, "destiny-installed.json"))) return;
+        var installed = Path.Combine(directory, "destiny-installed.json");
+        if (!File.Exists(installed)) return;
         ValidateRoot(directory);
         RejectLinks(directory);
+        if (restoreMissingMarker) RejectLinks(installed);
         var entries = Read().ToList();
         var known = entries.FirstOrDefault(p => p.Path.Equals(directory, FileSystemPathPolicy.Comparison));
-        if (known is not null) { Validate(known); return; }
+        if (known is not null)
+        {
+            try { Validate(known); }
+            catch (FileNotFoundException) when (restoreMissingMarker && !string.IsNullOrWhiteSpace(known.Owner))
+            {
+                // A reinstall can recreate the modpack while retaining the launcher index.
+                // Restore the same owner without overwriting a marker that appeared meanwhile.
+                var missing = Path.Combine(known.Path, Marker);
+                try { WriteAtomic(missing, JsonSerializer.Serialize(known), overwrite: false); }
+                catch (IOException) when (File.Exists(missing)) { Validate(known); }
+            }
+            return;
+        }
         var markerFile = Path.Combine(directory, Marker);
         // Do not take ownership of another launcher's instance.
         if (File.Exists(markerFile)) throw new InvalidDataException("Esta instalación pertenece a otra raíz de datos.");
         var entry = new OwnedInstance(directory, Guid.NewGuid().ToString("N"));
-        WriteAtomic(markerFile, JsonSerializer.Serialize(entry));
+        WriteAtomic(markerFile, JsonSerializer.Serialize(entry), overwrite: false);
         entries.Add(entry);
         Directory.CreateDirectory(_paths.Root);
         try { WriteAtomic(Index, JsonSerializer.Serialize(entries)); }
@@ -181,11 +195,11 @@ public sealed class InstallationDataService
         }
         Directory.Delete(directory);
     }
-    private static void WriteAtomic(string file, string text)
+    private static void WriteAtomic(string file, string text, bool overwrite = true)
     {
         RejectLinks(file);
         var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllText(temporary, text); File.Move(temporary, file, true); }
+        try { File.WriteAllText(temporary, text); File.Move(temporary, file, overwrite); }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 }
