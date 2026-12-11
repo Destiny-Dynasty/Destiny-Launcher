@@ -181,6 +181,7 @@ public sealed class LinuxLauncherService : IDisposable
             RamGb = _settings.RamGb,
             JavaArguments = _settings.JavaArguments,
             AutoJoinServer = session is null ? false : _settings.AutoJoinServer,
+            DiscordRichPresence = _settings.DiscordRichPresence,
             WindowMode = _settings.WindowMode,
             GameWidth = _settings.GameWidth,
             GameHeight = _settings.GameHeight,

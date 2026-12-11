@@ -16,6 +16,12 @@ internal static partial class Program
         owner.OpenSection(LauncherSection.Settings);
         await Task.Delay(300);
         Assert(Get<ContentControl>(owner, "SettingsPageHost").IsVisible, "Settings deep link opens the settings page");
+        var presenceToggle = Descendants<CheckBox>(owner).Single(toggle =>
+            System.Windows.Automation.AutomationProperties.GetName(toggle) == "Discord Rich Presence");
+        var presenceRow = (Grid)VisualTreeHelper.GetParent(presenceToggle);
+        var presenceCard = (Border)VisualTreeHelper.GetParent(presenceRow);
+        Assert(presenceCard.Padding.Top == presenceCard.Padding.Bottom && presenceRow.Margin.Top == presenceRow.Margin.Bottom,
+            "Rich Presence card has symmetric vertical spacing");
         Capture(owner, "windows-presence-settings");
         owner.OpenSection(LauncherSection.Home);
         owner.PreviewLaunchDownload();

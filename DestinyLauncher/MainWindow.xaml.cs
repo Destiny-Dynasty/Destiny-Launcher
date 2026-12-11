@@ -565,7 +565,7 @@ public partial class MainWindow : Window
             // handle or leave the launcher visible for the rest of the session.
             TrySaveConfig();
             int exitCode;
-            try { exitCode = await FollowGameProcessAsync(session.Process, attempt); }
+            try { exitCode = await FollowGameProcessAsync(session.Process, attempt, session); }
             finally { attempt.GameClock?.Stop(); await session.CompleteAsync(); }
             recordedExit = exitCode;
             result = attempt.GameClock is null ? "Sin ventana" : exitCode == 0 ? "Completado" : "Cerrado con error";
@@ -642,7 +642,7 @@ public partial class MainWindow : Window
 
     // The caller owns/disposes the process. Waiting uses the OS exit event, not a timer,
     // a blocked worker thread, or the lifetime of an unrelated Java process.
-    internal async Task<int> FollowGameProcessAsync(Process process, LocalSessions.Attempt? attempt = null)
+    internal async Task<int> FollowGameProcessAsync(Process process, LocalSessions.Attempt? attempt = null, MinecraftGameSession? session = null)
     {
         if (_gameRunning) throw new InvalidOperationException("Ya hay una partida en curso.");
         _ = process.Id; // Reject an unstarted process before hiding any UI.
@@ -650,6 +650,8 @@ public partial class MainWindow : Window
         _backgroundVideo.Update();
         try
         {
+            var reportedActivity = false;
+            session?.ObservePresence(text => { reportedActivity = true; SetPresence(text); });
             _optionalActivity.Cancel();
             _playerHeadCancellation?.Cancel();
             News.SuspendPlayback(true);
@@ -668,7 +670,7 @@ public partial class MainWindow : Window
             if (!process.HasExited && ready)
             {
                 attempt?.GameStarted();
-                SetPresence($"Jugando en {Pack.Name}");
+                if (!reportedActivity) SetPresence(MinecraftPresenceSignal.GameActivity);
                 PrimaryLabel.Text = "EN PARTIDA";
                 SetNotice("Minecraft en ejecución", "El launcher permanece en segundo plano durante la partida.", "Success");
                 Hide();

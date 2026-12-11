@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using DestinyLauncher.Models;
 using DestinyLauncher.Services;
@@ -67,9 +70,9 @@ internal static class LauncherFeaturesAudit
                 socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(runtime.FullName, "discord-ipc-0")));
                 socket.Listen(1);
                 using var linuxPresence = new DiscordPresence();
-                linuxPresence.Set(true, "Preparando el modpack");
+                linuxPresence.Set(true, DiscordPresence.LauncherActivity);
                 await using var connection = new NetworkStream(await socket.AcceptAsync(limit.Token), ownsSocket: true);
-                await CheckPresence(linuxPresence, connection, Check, limit.Token);
+                await CheckPresence(linuxPresence, connection, paths, Check, limit.Token);
             }
             finally
             {
@@ -89,12 +92,12 @@ internal static class LauncherFeaturesAudit
             try { await pipe.ConnectAsync(token); return pipe; }
             catch { pipe.Dispose(); throw; }
         });
-        presence.Set(true, "Preparando el modpack");
+        presence.Set(true, DiscordPresence.LauncherActivity);
         await server.WaitForConnectionAsync(limit.Token);
-        await CheckPresence(presence, server, Check, limit.Token);
+        await CheckPresence(presence, server, paths, Check, limit.Token);
     }
 
-    private static async Task CheckPresence(DiscordPresence presence, Stream server, Action<bool, string> Check, CancellationToken token)
+    private static async Task CheckPresence(DiscordPresence presence, Stream server, LauncherPaths paths, Action<bool, string> Check, CancellationToken token)
     {
         using var handshake = await Frame(server, 0, token);
         var ready = """{"cmd":"DISPATCH","evt":"READY"}"""u8.ToArray();
@@ -103,15 +106,45 @@ internal static class LauncherFeaturesAudit
         BinaryPrimitives.WriteInt32LittleEndian(reply.AsSpan(4), ready.Length);
         ready.CopyTo(reply, 8);
         await server.WriteAsync(reply, token);
-        using var prepared = await Frame(server, 1, token);
-        var preparing = prepared.RootElement.GetProperty("args").GetProperty("activity");
-        Check(handshake.RootElement.GetProperty("client_id").GetString() == DiscordPresence.ApplicationId
-            && preparing.GetProperty("details").GetString() == "Preparando el modpack"
-            && preparing.GetProperty("buttons").GetArrayLength() == 2
-            && preparing.GetProperty("timestamps").GetProperty("start").GetInt64() > 0, "Discord RPC sends a timed activity and community buttons");
-        presence.Set(true, "Jugando en Destiny");
-        using var playing = await Frame(server, 1, token);
-        Check(playing.RootElement.GetProperty("args").GetProperty("activity").GetProperty("details").GetString() == "Jugando en Destiny", "Discord RPC follows the game activity");
+        using var launcher = await Frame(server, 1, token);
+        var activity = launcher.RootElement.GetProperty("args").GetProperty("activity");
+        Check(handshake.RootElement.GetProperty("client_id").GetString() == "1281237702100127817"
+            && activity.GetProperty("details").GetString() == "En el Launcher"
+            && activity.GetProperty("buttons").GetArrayLength() == 2
+            && activity.GetProperty("timestamps").GetProperty("start").GetInt64() > 0, "The new Discord application receives the launcher activity and community buttons");
+
+        var config = Directory.CreateDirectory(Path.Combine(paths.GameDirectory, "config", "destinydynasty"));
+        await File.WriteAllTextAsync(Path.Combine(config.FullName, "launcher-presence-zones.json"), """
+            [
+              {"dimension":"destinydynasty:paradei","name":"Cripta","minX":-50,"maxX":-20,"minY":0,"maxY":15,"minZ":80,"maxZ":120},
+              {"dimension":"destinydynasty:paradei","name":"Ciudadela","minX":-80,"maxX":0,"minZ":40,"maxZ":160}
+            ]
+            """, token);
+        var java = new ProcessStartInfo { UseShellExecute = false };
+        java.Environment[MinecraftPresenceSignal.EnvironmentKey] = "unused";
+        Check(MinecraftPresenceSignal.Attach(java, paths, false) is null
+            && !java.Environment.ContainsKey(MinecraftPresenceSignal.EnvironmentKey), "Opting out disables the local coordinate channel");
+        using var signal = MinecraftPresenceSignal.Attach(java, paths, true) ?? throw new InvalidOperationException("The game activity channel is unavailable.");
+        signal.Observe(text => presence.Set(true, text));
+        var address = java.Environment[MinecraftPresenceSignal.EnvironmentKey]!.Split(':');
+        using var sender = new UdpClient(AddressFamily.InterNetwork);
+        sender.Connect(IPAddress.Loopback, int.Parse(address[0], System.Globalization.CultureInfo.InvariantCulture));
+        await sender.SendAsync(Encoding.ASCII.GetBytes("00000000000000000000000000000000|destinydynasty:paradei|-50|10|80").AsMemory(), token);
+        foreach (var (packet, expected) in new[]
+        {
+            ("menu", "En el menú"),
+            ("destinydynasty:paradei|-50|15|80", "Explorando Cripta"),
+            ("destinydynasty:paradei|-50|16|80", "Explorando Ciudadela"),
+            ("destinydynasty:paradei|20|64|80", "Explorando Paradei"),
+            ("menu", "En el menú")
+        })
+        {
+            await sender.SendAsync(Encoding.ASCII.GetBytes(address[1] + "|" + packet).AsMemory(), token);
+            using var frame = await Frame(server, 1, token);
+            Check(frame.RootElement.GetProperty("args").GetProperty("activity").GetProperty("details").GetString() == expected,
+                $"Local game state displays {expected} without sending block coordinates to Discord");
+        }
+        signal.Stop();
         presence.Set(false, "");
         using var cleared = await Frame(server, 1, token);
         Check(cleared.RootElement.GetProperty("args").GetProperty("activity").ValueKind == JsonValueKind.Null, "Disabling presence clears the existing Discord status");

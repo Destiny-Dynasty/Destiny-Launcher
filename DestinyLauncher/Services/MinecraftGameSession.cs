@@ -11,18 +11,20 @@ public sealed class MinecraftGameSession : IDisposable
     private readonly Task _errors;
     private readonly StreamReader _errorReader;
     private readonly GameProfileSession? _profileSession;
+    private readonly MinecraftPresenceSignal? _presence;
     private readonly StringBuilder _errorTail = new(MaxErrorCharacters + 2048);
     private readonly object _errorLock = new();
 
-    private MinecraftGameSession(Process process, GameProfileSession? profileSession)
+    private MinecraftGameSession(Process process, GameProfileSession? profileSession, MinecraftPresenceSignal? presence)
     {
         Process = process;
         _profileSession = profileSession;
+        _presence = presence;
         _errorReader = process.StandardError;
         _errors = CaptureErrorsAsync(_errorReader);
     }
 
-    internal static MinecraftGameSession Start(Process process, GameProfileSession? profileSession = null)
+    internal static MinecraftGameSession Start(Process process, GameProfileSession? profileSession = null, MinecraftPresenceSignal? presence = null)
     {
         process.StartInfo.UseShellExecute = false;
         process.StartInfo.CreateNoWindow = true;
@@ -30,9 +32,9 @@ public sealed class MinecraftGameSession : IDisposable
         try
         {
             if (!process.Start()) throw new InvalidOperationException("Minecraft no devolvió un proceso al iniciarse.");
-            return new MinecraftGameSession(process, profileSession);
+            return new MinecraftGameSession(process, profileSession, presence);
         }
-        catch { process.Dispose(); throw; }
+        catch { presence?.Dispose(); process.Dispose(); throw; }
     }
 
     private async Task CaptureErrorsAsync(StreamReader reader)
@@ -61,12 +63,19 @@ public sealed class MinecraftGameSession : IDisposable
         lock (_errorLock) return _errorTail.ToString();
     }
 
-    internal Task CompleteAsync() => _profileSession?.CompleteAsync() ?? Task.CompletedTask;
+    internal void ObservePresence(Action<string> update) => _presence?.Observe(update);
+
+    internal Task CompleteAsync()
+    {
+        _presence?.Stop();
+        return _profileSession?.CompleteAsync() ?? Task.CompletedTask;
+    }
 
     public void Dispose()
     {
         // Close our pipe as well as the process handle, even if a child inherited stderr.
         // Disposing a session never kills the game.
+        _presence?.Dispose();
         try { _errorReader.Dispose(); }
         finally { Process.Dispose(); }
     }

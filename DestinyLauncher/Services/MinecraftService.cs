@@ -31,7 +31,7 @@ public sealed class MinecraftService
         _log.Info($"Using managed Java {pack.JavaVersion}: {options.JavaPath}");
         var profileContext = await GameProfileSession.BeginAsync(_paths, pack.Slug, token);
         GameProfileSession? profileSession = profileContext;
-        Process? startedProcess = null;
+        MinecraftGameSession? startedSession = null;
         try
         {
             var instance = new MinecraftPath(_paths.GameDirectory);
@@ -66,16 +66,18 @@ public sealed class MinecraftService
             _log.Info($"Minecraft preparation completed in {preparation.Elapsed.TotalSeconds:F2}s.");
             token.ThrowIfCancellationRequested();
             _log.Info($"Starting Minecraft: {config.PlayerName}, {profile}, {pack.Name}, {config.WindowMode}, {config.GameWidth}x{config.GameHeight}");
-            var session = MinecraftGameSession.Start(process, profileContext);
-            startedProcess = session.Process;
-            await profileContext.AttachProcessAsync(session.Process, CancellationToken.None);
+            var presence = MinecraftPresenceSignal.Attach(process.StartInfo, _paths, config.DiscordRichPresence);
+            startedSession = MinecraftGameSession.Start(process, profileContext, presence);
+            await profileContext.AttachProcessAsync(startedSession.Process, CancellationToken.None);
             profileSession = null;
-            return session;
+            return startedSession;
         }
         catch
         {
-            if (startedProcess is not null)
+            if (startedSession is not null)
             {
+                using var session = startedSession;
+                var startedProcess = session.Process;
                 try { if (!startedProcess.HasExited) { startedProcess.Kill(); await startedProcess.WaitForExitAsync(); } } catch { }
             }
             if (profileSession is not null) await profileSession.CompleteAsync();

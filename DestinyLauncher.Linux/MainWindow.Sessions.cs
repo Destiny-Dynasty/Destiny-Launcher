@@ -21,7 +21,7 @@ public sealed partial class MainWindow
         ShowPage(section switch { LauncherSection.Installation => "installation", LauncherSection.Settings => "settings", _ => "home" });
     }
 
-    private void SetPresence(string text = "Usando Destiny Launcher")
+    private void SetPresence(string text = DiscordPresence.LauncherActivity)
     {
         if (!App.IsVisualAudit && !_uiLifetime.IsCancellationRequested) _presence.Set(_launcher.Settings.DiscordRichPresence, text);
     }

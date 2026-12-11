@@ -26,7 +26,7 @@ public partial class MainWindow
         }
     }
 
-    internal void SetPresence(string text = "Usando Destiny Launcher")
+    internal void SetPresence(string text = DiscordPresence.LauncherActivity)
     {
         if (!_previewMode && !_closed) _presence.Set(_config.DiscordRichPresence, text);
     }

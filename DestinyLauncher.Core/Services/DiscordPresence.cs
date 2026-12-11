@@ -8,18 +8,22 @@ namespace DestinyLauncher.Services;
 
 internal sealed class DiscordPresence(Func<CancellationToken, Task<Stream>>? transport = null) : IDisposable
 {
-    // Public application ID for Minecraft - Destiny Dynasty. No bot credentials.
-    internal const string ApplicationId = "599989025524285440";
+    // Public application ID used by the desktop Rich Presence connection.
+    internal const string ApplicationId = "1281237702100127817";
+    internal const string LauncherActivity = "En el Launcher";
     private sealed record Activity(string Text, long Start);
     private readonly Channel<Activity?> _updates = Channel.CreateBounded<Activity?>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
     private Task? _worker;
+    private string? _lastText;
 
     internal void Set(bool enabled, string text)
     {
-        if (!enabled && _worker is null) return;
-        if (_updates.Writer.TryWrite(enabled ? new Activity(text, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null))
-            _worker ??= Task.Run(RunAsync);
+        var current = enabled ? text : null;
+        if (_lastText == current) return;
+        if (!_updates.Writer.TryWrite(current is null ? null : new Activity(current, DateTimeOffset.UtcNow.ToUnixTimeSeconds()))) return;
+        _lastText = current;
+        _worker ??= Task.Run(RunAsync);
     }
 
     private async Task RunAsync()

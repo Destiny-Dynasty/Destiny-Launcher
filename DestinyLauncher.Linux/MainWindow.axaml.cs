@@ -430,7 +430,8 @@ public sealed partial class MainWindow : Window
             if (!session.Process.HasExited)
             {
                 attempt.GameStarted();
-                SetPresence($"Jugando en {attempt.Entry.Edition}");
+                SetPresence(MinecraftPresenceSignal.GameActivity);
+                session.ObservePresence(SetPresence);
                 Hide();
             }
             try { await session.Process.WaitForExitAsync(_uiLifetime.Token); }

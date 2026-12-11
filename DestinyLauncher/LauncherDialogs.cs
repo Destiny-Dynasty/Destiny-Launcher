@@ -268,17 +268,19 @@ public sealed class SettingsPage : UserControl
         _autoJoin = new CheckBox { IsChecked = source.AutoJoinServer, Style = (Style)Application.Current.FindResource("AccountToggle") };
         AutomationProperties.SetName(_autoJoin, "Entrar automáticamente al servidor"); AutomationProperties.SetAutomationId(_autoJoin, "AutoJoinServerToggle");
         Grid.SetColumn(_autoJoin, 1); joinRow.Children.Add(_autoJoin); gameBody.Children.Add(joinRow);
-        var presenceRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        var presenceRow = new Grid();
         presenceRow.ColumnDefinitions.Add(new ColumnDefinition());
         presenceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var presenceText = new StackPanel();
         presenceText.Children.Add(Title("Discord Rich Presence"));
-        presenceText.Children.Add(Help("Muestra tu actividad del launcher en Discord.", new Thickness(0, 3, 12, 0)));
+        presenceText.Children.Add(Help("Muestra tu actividad en Discord.", new Thickness(0, 7, 12, 0)));
         presenceRow.Children.Add(presenceText);
         _discordPresence = new CheckBox { IsChecked = source.DiscordRichPresence, Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(_discordPresence, "Discord Rich Presence");
         Grid.SetColumn(_discordPresence, 1); presenceRow.Children.Add(_discordPresence);
-        var presenceCard = Card(); presenceCard.Margin = new Thickness(0, 0, 0, 14); presenceCard.Child = presenceRow;
+        var presenceCard = Card(); presenceCard.Margin = new Thickness(0, 0, 0, 14);
+        presenceCard.Padding = new Thickness(20, 17, 20, 17);
+        presenceCard.Child = presenceRow;
         content.Children.Insert(content.Children.IndexOf(discord) + 1, presenceCard);
         // The world map, per edition (default: on in Destiny and Staff, off in Lite).
         var mapRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
