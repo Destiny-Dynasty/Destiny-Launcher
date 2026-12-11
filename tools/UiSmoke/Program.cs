@@ -45,6 +45,7 @@ internal static partial class Program
             {
                 if (args.Contains("--memory-only")) await AuditMemory();
                 else if (args.Contains("--file-access-only")) await AuditFileAccessDialog();
+                else if (args.Contains("--launcher-features")) await CaptureLauncherFeatures();
                 else if (args.Contains("--resources-only")) await AuditClosedWindows();
                 else if (args.Contains("--parity-reference")) await AuditParityReference();
                 else if (args.Contains("--accounts-only")) await AuditAccountFlow();
@@ -668,7 +669,7 @@ internal static partial class Program
         var gameOptions = Get<Button>(window, "GameOptionsButton");
         var gameMenu = gameOptions.ContextMenu;
         var gameItems = gameMenu.Items.OfType<MenuItem>().ToArray();
-        Assert(gameItems.Select(i => i.Header?.ToString()).SequenceEqual(new[] { "Ajustes del juego", "Crear acceso directo en el escritorio", "Ver capturas", "Buscar actualizaciones", "Reparar modpack", "Abrir configuración de este perfil" }),
+        Assert(gameItems.Select(i => i.Header?.ToString()).SequenceEqual(new[] { "Ajustes del juego", "Crear acceso directo en el escritorio", "Ver capturas", "Buscar actualizaciones", "Reparar modpack", "Abrir configuración de este perfil", "Tiempo de juego e historial" }),
             "Game menu includes settings, shortcut, screenshots, manual update check and repair");
         gameMenu.Measure(new Size(300, 340)); gameMenu.Arrange(new Rect(0, 0, 300, gameMenu.DesiredSize.Height)); gameMenu.UpdateLayout();
         var gameBitmap = new RenderTargetBitmap(300, (int)Math.Ceiling(gameMenu.ActualHeight), 96, 96, PixelFormats.Pbgra32); gameBitmap.Render(gameMenu);

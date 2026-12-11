@@ -97,6 +97,11 @@ Source: "{#PayloadUrl}"; DestDir: "{app}"; DestName: "DestinyLauncher-win-x64.zi
 Name: "{autoprograms}\{#ProductName}"; Filename: "{app}\DestinyLauncher.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#ProductName}"; Filename: "{app}\DestinyLauncher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 [Registry]
+#ifndef Experimental
+Root: HKCU; Subkey: "Software\Classes\destiny-launcher"; ValueType: string; ValueData: "URL:Destiny Launcher"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\destiny-launcher"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\destiny-launcher\shell\open\command"; ValueType: string; ValueData: """{app}\DestinyLauncher.exe"" ""%1"""
+#endif
 Root: HKCU; Subkey: "{#RegistryKey}"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "{#RegistryKey}"; ValueType: string; ValueName: "DataRoot"; ValueData: "{code:GetDataRoot}"
 [Run]

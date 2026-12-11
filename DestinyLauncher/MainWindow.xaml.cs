@@ -408,6 +408,7 @@ public partial class MainWindow : Window
             try { OpenDirectory(_paths.ProfileConfigDirectory(Pack.Slug)); }
             catch (Exception ex) { SetNotice("No se pudo abrir la configuración", GetFriendlyError(ex), "Error"); }
         }, Directory.Exists(_paths.ProfileConfigDirectory(Pack.Slug)));
+        Add("Tiempo de juego e historial", (_, _) => ShowSessions());
         GameOptionsButton.ContextMenu = menu;
     }
 
@@ -477,6 +478,13 @@ public partial class MainWindow : Window
         if (_previewMode) { SetNotice("Vista de prueba", "Las operaciones del juego están desactivadas en esta vista.", "Gold"); return; }
         ShowHomePage();
         SetBusy(true, "Consultando versión");
+        _launchDownload = new LaunchDownloadInfo();
+        RenderLaunchSteps(_launchDownload.Steps);
+        SetPresence("Preparando el modpack");
+        var sessions = new LocalSessions(_paths);
+        var attempt = sessions.Begin(_config, Pack.Name);
+        var result = "Error de arranque";
+        int? recordedExit = null;
         string finalStatus = "Partida terminada";
         string finalDetail = "Minecraft se ha cerrado. Puedes volver a jugar cuando quieras.";
         ProfileConfigurationAccessException? fileAccessError = null;
@@ -533,7 +541,11 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("No hay una instalación local ni un manifiesto disponible.");
             if (manifestCheck is null) pack.JavaVersion = _configService.InstalledJavaVersion(pack.Slug);
             var mapProblem = await DownloadMapAsync(pack, dataPackages, progress);
-            if (mapProblem is not null) finalDetail += " " + mapProblem;
+            if (mapProblem is not null)
+            {
+                finalDetail += " " + mapProblem;
+                _launchDownload.Update(mapProblem);
+            }
 
             CmlLib.Core.Auth.MSession? premiumSession = null;
             if (!string.IsNullOrEmpty(_config.MicrosoftAccountId))
@@ -546,14 +558,17 @@ public partial class MainWindow : Window
                 Refresh();
             }
             RegisterCurrentInstances(pack.Slug);
+            SetProgress(("Preparando Minecraft", 0));
             using var session = await _minecraft.PrepareAndLaunchAsync(_config, pack, progress, _lifetime.Token, premiumSession);
             gameStarted = true;
             // A settings write failure after a successful start must never abandon the game
             // handle or leave the launcher visible for the rest of the session.
             TrySaveConfig();
             int exitCode;
-            try { exitCode = await FollowGameProcessAsync(session.Process); }
-            finally { await session.CompleteAsync(); }
+            try { exitCode = await FollowGameProcessAsync(session.Process, attempt); }
+            finally { attempt.GameClock?.Stop(); await session.CompleteAsync(); }
+            recordedExit = exitCode;
+            result = attempt.GameClock is null ? "Sin ventana" : exitCode == 0 ? "Completado" : "Cerrado con error";
             if (exitCode != 0)
             {
                 _operationFailed = true;
@@ -571,9 +586,11 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
         {
+            result = "Cancelado";
             finalStatus = "Descarga cancelada";
             finalDetail = "Puedes volver a intentarlo cuando quieras.";
         }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { result = "Interrumpido"; }
         catch (Exception ex)
         {
             _operationFailed = true;
@@ -584,6 +601,8 @@ public partial class MainWindow : Window
         }
         finally
         {
+            sessions.Finish(attempt, result, recordedExit);
+            SetPresence();
             if (!_closed)
             {
                 SetBusy(false, "");
@@ -601,17 +620,21 @@ public partial class MainWindow : Window
     /// <returns>A short warning for the final notice, or null if everything went well (or there was nothing to do).</returns>
     private async Task<string?> DownloadMapAsync(PackDefinition pack, IReadOnlyList<DataPackageReference>? packages, IProgress<(string status, double value)> progress)
     {
-        if (packages is not { Count: > 0 } || !_config.DownloadsMap(_config.SelectedEdition)) return null;
+        if (packages is not { Count: > 0 } || !_config.DownloadsMap(_config.SelectedEdition))
+        {
+            _launchDownload?.Update(LaunchDownloadInfo.MapSkipped);
+            return null;
+        }
+        const string warning = "No se pudo actualizar el mapa del mundo; el juego genera lo que falte.";
         try
         {
-            await _dataPackages.SyncAsync(packages, progress, _lifetime.Token);
-            return null;
+            var result = await _dataPackages.SyncAsync(packages, progress, _lifetime.Token);
+            return result.Skipped.Count > 0 ? warning : null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _log.Error("World map download failed; launching without it", ex);
-            const string warning = "No se pudo actualizar el mapa del mundo; el juego genera lo que falte.";
             SetNotice("Mapa sin actualizar", warning, "Warning");
             return warning;
         }
@@ -619,7 +642,7 @@ public partial class MainWindow : Window
 
     // The caller owns/disposes the process. Waiting uses the OS exit event, not a timer,
     // a blocked worker thread, or the lifetime of an unrelated Java process.
-    internal async Task<int> FollowGameProcessAsync(Process process)
+    internal async Task<int> FollowGameProcessAsync(Process process, LocalSessions.Attempt? attempt = null)
     {
         if (_gameRunning) throw new InvalidOperationException("Ya hay una partida en curso.");
         _ = process.Id; // Reject an unstarted process before hiding any UI.
@@ -641,9 +664,20 @@ public partial class MainWindow : Window
             Progress.IsIndeterminate = false;
             Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
             Progress.Visibility = Visibility.Collapsed;
-            PrimaryLabel.Text = "EN PARTIDA";
-            SetNotice("Minecraft en ejecución", "El launcher permanece en segundo plano durante la partida.", "Success");
-            if (!process.HasExited && ready) Hide();
+            LaunchSteps.Visibility = Visibility.Collapsed;
+            if (!process.HasExited && ready)
+            {
+                attempt?.GameStarted();
+                SetPresence($"Jugando en {Pack.Name}");
+                PrimaryLabel.Text = "EN PARTIDA";
+                SetNotice("Minecraft en ejecución", "El launcher permanece en segundo plano durante la partida.", "Success");
+                Hide();
+            }
+            else if (!process.HasExited)
+            {
+                PrimaryLabel.Text = "SIN VENTANA";
+                SetNotice("Minecraft sigue iniciando", "El juego todavía no ha mostrado una ventana.", "Warning");
+            }
             await process.WaitForExitAsync(_lifetime.Token);
             var exitCode = process.ExitCode;
             _log.Info($"Minecraft exited: PID {process.Id}, code {exitCode}.");
@@ -707,7 +741,17 @@ public partial class MainWindow : Window
             PrimaryLabel.Text = "PREPARANDO…";
             SetNotice(status, "", "Gold");
         }
-        else if (_pendingLauncherUpdate is not null) Dispatcher.BeginInvoke(ShowPendingLauncherUpdate);
+        else
+        {
+            _launchDownload = null;
+            LaunchSteps.Visibility = Visibility.Collapsed;
+            if (_pendingLauncherUpdate is not null) Dispatcher.BeginInvoke(ShowPendingLauncherUpdate);
+            if (_pendingSection is { } section)
+            {
+                _pendingSection = null;
+                Dispatcher.BeginInvoke(() => OpenSection(section));
+            }
+        }
     }
 
     private void SetProgress((string status, double value) update)
@@ -716,7 +760,10 @@ public partial class MainWindow : Window
         if (_packCancellation?.IsCancellationRequested == true) return;
         var downloading = update.status.StartsWith("Descargando modpack ·", StringComparison.Ordinal) || update.status.StartsWith("Descargando mods ·", StringComparison.Ordinal);
         CancelDownloadButton.Visibility = downloading && _packCancellation is { IsCancellationRequested: false } ? Visibility.Visible : Visibility.Collapsed;
-        SetNotice(LauncherPresentation.ProgressStatus(update.status), "", "Gold");
+        if (update.status == LaunchDownloadInfo.MapSkipped) return;
+        var detail = _launchDownload?.Update(update.status) ?? "";
+        if (_launchDownload is { } stages) RenderLaunchSteps(stages.Steps);
+        SetNotice(LauncherPresentation.ProgressStatus(update.status), detail, "Gold");
         // Backend values combine different phases. Only show determinate progress when a real
         // file count or Minecraft byte ratio is available; never present a fabricated overall %.
         var progress = LauncherPresentation.Progress(update.status, update.value);
@@ -965,6 +1012,7 @@ public partial class MainWindow : Window
         var installPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(config.InstallDirectory.Trim()));
         if (!_previewMode) _configService.Save(config);
         _config = config;
+        SetPresence();
         _paths.SetInstallDirectory(installPath);
         _manifestCheck = null;
         _manifestError = null;
@@ -1024,6 +1072,7 @@ public partial class MainWindow : Window
     }
     protected override void OnClosed(EventArgs e)
     {
+        _presence.Dispose();
         _closed = true;
         _backgroundVideo.Dispose();
         _lifetime.Cancel();

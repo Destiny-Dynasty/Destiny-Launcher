@@ -29,6 +29,7 @@ public sealed class LauncherConfig
     public string MicrosoftAccountId { get; set; } = "";
     public bool MultiAccountEnabled { get; set; }
     public bool AutoJoinServer { get; set; } = false;
+    public bool DiscordRichPresence { get; set; } = true;
     public GameWindowMode WindowMode { get; set; } = GameWindowMode.Windowed;
     public int GameWidth { get; set; } = 1280;
     public int GameHeight { get; set; } = 720;

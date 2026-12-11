@@ -92,6 +92,7 @@ public sealed partial class MainWindow : Window
             ApplyResponsiveLayout();
             UpdateVideo();
             if (!App.IsVisualAudit) _ = CheckLauncherUpdateAsync();
+            SetPresence();
             if (App.IsVisualAudit)
             {
                 if (App.ExportPage == "profile") _ = ShowProfileDialogAsync();
@@ -104,6 +105,8 @@ public sealed partial class MainWindow : Window
                 else if (App.ExportPage == "add-account") _ = ShowAddAccountAsync();
                 else if (App.ExportPage == "repair") _ = ShowRepairAsync();
                 else if (App.ExportPage == "update") _ = ShowUpdatePreviewAsync();
+                else if (App.ExportPage == "sessions") _ = PreviewSessionsAsync();
+                else if (App.ExportPage == "download") PreviewLaunchDownload();
                 else if (App.ExportPage == "file-access") _ = ShowFileAccessFailureAsync(new ProfileConfigurationAccessException(
                     "/home/jugador/.minecraft/versions/DestinyDynasty/config/opciones-del-modpack.toml", new IOException("Archivo en uso.")));
                 else if (App.ExportPage == "game-menu") GameOptions_Click(null, new RoutedEventArgs());
@@ -134,6 +137,7 @@ public sealed partial class MainWindow : Window
 
     private void ReleaseResources()
     {
+        _presence.Dispose();
         _uiLifetime.Cancel();
         _headRequest?.Cancel(); _headRequest?.Dispose(); _headRequest = null;
         _newsTimer.Stop(); SettleNewsTransition();
@@ -158,7 +162,7 @@ public sealed partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Visual target = WindowFrame;
         var size = new Size(Width, Height);
-        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" or "update" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
+        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" or "update" or "sessions" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
         if (App.ExportPage == "game-menu" && GameOptionsButton.ContextMenu is { } menu) { target = menu; size = menu.Bounds.Size; }
         using var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height)), new Vector(96, 96));
         bitmap.Render(target);
@@ -402,6 +406,13 @@ public sealed partial class MainWindow : Window
             await ShowProfileDialogAsync(); return;
         }
         SetBusy(true, "Preparando el modpack y Java…");
+        _launchDownload = new LaunchDownloadInfo();
+        RenderLaunchSteps(_launchDownload.Steps);
+        SetPresence("Preparando el modpack");
+        var sessions = new LocalSessions(_launcher.Paths);
+        var attempt = sessions.Begin(_launcher.Settings, EditionText.Text ?? "Destiny");
+        var result = "Error de arranque";
+        int? recordedExit = null;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_uiLifetime.Token);
         _packCancellation = cancellation;
         CancelDownloadButton.IsEnabled = true;
@@ -416,19 +427,36 @@ public sealed partial class MainWindow : Window
             gameStarted = true;
             CancelDownloadButton.IsVisible = false;
             SetStatus("Minecraft se está ejecutando", "");
-            if (!session.Process.HasExited) Hide();
+            if (!session.Process.HasExited)
+            {
+                attempt.GameStarted();
+                SetPresence($"Jugando en {attempt.Entry.Edition}");
+                Hide();
+            }
             try { await session.Process.WaitForExitAsync(_uiLifetime.Token); }
-            finally { if (session.Process.HasExited) await session.CompleteAsync(); }
+            finally { attempt.GameClock?.Stop(); if (session.Process.HasExited) await session.CompleteAsync(); }
+            recordedExit = session.Process.ExitCode;
+            result = attempt.GameClock is null ? "Error de arranque" : recordedExit == 0 ? "Completado" : "Cerrado con error";
             SetStatus(session.Process.ExitCode == 0 ? "" : $"Minecraft terminó con código {session.Process.ExitCode}.", "");
         }
-        catch (OperationCanceledException) when (_uiLifetime.IsCancellationRequested) { }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { SetStatus("Descarga cancelada", "Puedes volver a intentarlo cuando quieras."); }
+        catch (OperationCanceledException) when (_uiLifetime.IsCancellationRequested) { result = "Interrumpido"; }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { result = "Cancelado"; SetStatus("Descarga cancelada", "Puedes volver a intentarlo cuando quieras."); }
         catch (Exception ex)
         {
             SetStatus("No se pudo iniciar Minecraft", ex.Message, true);
             if (!gameStarted && ex is ProfileConfigurationAccessException access) fileAccessError = access;
         }
-        finally { _packCancellation = null; if (!_uiLifetime.IsCancellationRequested) { if (!IsVisible) { WindowState = WindowState.Normal; Show(); Activate(); } SetBusy(false); } }
+        finally
+        {
+            sessions.Finish(attempt, result, recordedExit);
+            _packCancellation = null;
+            if (!_uiLifetime.IsCancellationRequested)
+            {
+                SetPresence();
+                if (!IsVisible) { WindowState = WindowState.Normal; Show(); Activate(); }
+                SetBusy(false);
+            }
+        }
         if (!_uiLifetime.IsCancellationRequested && fileAccessError is not null) await ShowFileAccessFailureAsync(fileAccessError);
     }
 
@@ -446,6 +474,7 @@ public sealed partial class MainWindow : Window
         JavaArguments.Text = settings.JavaArguments;
         MultiAccountToggle.IsChecked = settings.MultiAccountEnabled;
         AutoJoinToggle.IsChecked = settings.AutoJoinServer;
+        DiscordPresenceToggle.IsChecked = settings.DiscordRichPresence;
         GameWidth.Text = settings.GameWidth.ToString(); GameHeight.Text = settings.GameHeight.ToString();
         _windowMode = settings.WindowMode;
         UpdateWindowMode(); SettingsValidation.IsVisible = false;
@@ -458,6 +487,7 @@ public sealed partial class MainWindow : Window
         return InstallDirectory.Text != LauncherPaths.InstallationBaseDirectory(settings.InstallDirectory)
             || RamValue.Text != settings.RamGb.ToString() || JavaArguments.Text != settings.JavaArguments
             || (MultiAccountToggle.IsChecked == true) != settings.MultiAccountEnabled || (AutoJoinToggle.IsChecked == true) != settings.AutoJoinServer
+            || (DiscordPresenceToggle.IsChecked == true) != settings.DiscordRichPresence
             || _windowMode != settings.WindowMode || GameWidth.Text != settings.GameWidth.ToString() || GameHeight.Text != settings.GameHeight.ToString();
     }
     private void WindowMode_Click(object? sender, RoutedEventArgs e)
@@ -499,8 +529,10 @@ public sealed partial class MainWindow : Window
             settings.InstallDirectory = Path.Combine(Path.GetFullPath(path), _installationFolderName);
             settings.RamGb = ram; settings.JavaArguments = JavaArguments.Text ?? "";
             settings.MultiAccountEnabled = MultiAccountToggle.IsChecked == true; settings.AutoJoinServer = AutoJoinToggle.IsChecked == true;
+            settings.DiscordRichPresence = DiscordPresenceToggle.IsChecked == true;
             settings.WindowMode = _windowMode; settings.GameWidth = width; settings.GameHeight = height;
             _launcher.SetInstallDirectory(settings.InstallDirectory); _launcher.SaveSettings();
+            SetPresence();
             SettingsValidation.IsVisible = false; LoadSettings(); ShowPage("home"); UpdateVersions(); RefreshProfile();
             SetStatus("Ajustes guardados", "Se aplicarán a la próxima partida.");
             StatusDot.Fill = Brush("#B3C09A");
@@ -523,7 +555,12 @@ public sealed partial class MainWindow : Window
     private void SetBusy(bool busy, string? message = null)
     {
         _isBusy = busy; Progress.IsVisible = Progress.IsIndeterminate = busy;
-        if (!busy) CancelDownloadButton.IsVisible = false;
+        if (!busy)
+        {
+            CancelDownloadButton.IsVisible = LaunchSteps.IsVisible = false;
+            _launchDownload = null;
+            TryOpenPendingSection();
+        }
         PrimaryButton.IsEnabled = InstallPrimaryButton.IsEnabled = GameOptionsButton.IsEnabled = !busy && !_checkingCatalog;
         DestinyButton.IsEnabled = LiteButton.IsEnabled = StaffButton.IsEnabled = !busy;
         UpdateVideo();
@@ -538,7 +575,9 @@ public sealed partial class MainWindow : Window
         var value = LauncherPresentation.Progress(update.status, update.value);
         Progress.IsIndeterminate = value is null;
         if (value is double ratio) Progress.Value = ratio;
-        SetStatus(LauncherPresentation.ProgressStatus(update.status), "");
+        var detail = _launchDownload?.Update(update.status) ?? "";
+        if (_launchDownload is { } stages) RenderLaunchSteps(stages.Steps);
+        if (update.status != LaunchDownloadInfo.MapSkipped) SetStatus(LauncherPresentation.ProgressStatus(update.status), detail);
     }
     private void CancelDownload_Click(object? sender, RoutedEventArgs e)
     {

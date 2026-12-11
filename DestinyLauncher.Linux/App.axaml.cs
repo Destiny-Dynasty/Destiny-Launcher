@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using DestinyLauncher.Services;
 
 namespace DestinyLauncher.Linux;
 
@@ -18,6 +20,8 @@ public sealed partial class App : Application
         }
     }
     internal static string? DataRoot { get; set; }
+    internal static LauncherSection? InitialSection { get; set; }
+    internal static string? LinkName { get; set; }
     internal static DestinyLauncher.Models.PackEdition? InitialEdition { get; set; }
     internal static string? ExportPath { get; set; }
     internal static string ExportPage { get; set; } = "home";
@@ -42,15 +46,26 @@ public sealed partial class App : Application
                         var launcher = new MainWindow(DataRoot);
                         desktop.MainWindow = launcher;
                         launcher.Show();
+                        ConnectLinks(launcher);
                     });
                 }
                 catch (Exception ex)
                 {
                     System.Diagnostics.Trace.WriteLine($"Intro omitida: {ex}");
                     desktop.MainWindow = new MainWindow(DataRoot);
+                    ((MainWindow)desktop.MainWindow).Opened += (sender, _) => ConnectLinks((MainWindow)sender!);
                 }
             }
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void ConnectLinks(MainWindow launcher)
+    {
+        var stop = new CancellationTokenSource();
+        launcher.Closed += (_, _) => { stop.Cancel(); stop.Dispose(); };
+        if (LinkName is { } name)
+            _ = LauncherLinks.ListenAsync(name, section => Dispatcher.UIThread.Post(() => launcher.OpenSection(section)), stop.Token);
+        if (InitialSection is { } initial) launcher.OpenSection(initial);
     }
 }

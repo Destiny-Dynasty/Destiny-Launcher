@@ -15,6 +15,7 @@ namespace DestinyLauncher;
 public partial class App : Application
 {
     private Mutex? _instance;
+    private readonly CancellationTokenSource _linkLifetime = new();
     private async void Application_Startup(object sender, StartupEventArgs e)
     {
         if (e.Args.Length == 2 && e.Args[0] == "--uninstall-handoff" && int.TryParse(e.Args[1], out var parentId))
@@ -73,7 +74,9 @@ public partial class App : Application
         }
 
         var uninstall = e.Args.FirstOrDefault() == "--uninstall";
-        if (!LauncherStartupOptions.TryParse(uninstall ? e.Args.Skip(1).ToArray() : e.Args, out var startup)) { Shutdown(2); return; }
+        var section = e.Args.Length == 1 ? LauncherLinks.Parse(e.Args[0]) : null;
+        string[] arguments = section is not null ? [] : uninstall ? e.Args.Skip(1).ToArray() : e.Args;
+        if (!LauncherStartupOptions.TryParse(arguments, out var startup)) { Shutdown(2); return; }
         var installation = LauncherInstallation.Read(AppContext.BaseDirectory);
         var dataRoot = startup.DataRoot ?? installation?.DataRoot;
 #if PORTABLE_TEST
@@ -85,9 +88,11 @@ public partial class App : Application
         var defaultRoot = new LauncherPaths().Root;
         if (dataRoot is not null && Path.GetFullPath(dataRoot).Equals(defaultRoot, StringComparison.OrdinalIgnoreCase)) dataRoot = null;
         var mutexRoot = dataRoot is not null && !Path.GetFullPath(dataRoot).Equals(defaultRoot, StringComparison.OrdinalIgnoreCase) ? dataRoot : null;
+        var linkName = LauncherLinks.Channel(mutexRoot ?? defaultRoot);
         _instance = new Mutex(false, LauncherInstallation.MutexName(mutexRoot), out var firstInstance);
         if (!firstInstance)
         {
+            if (section is { } destination && await LauncherLinks.ForwardAsync(linkName, destination)) { Shutdown(); return; }
             MessageBox.Show("Cierra Destiny Launcher antes de continuar.", "Destiny Launcher", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(1); return;
         }
@@ -127,10 +132,20 @@ public partial class App : Application
 
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             launcher.Show();
+            launcher.SetPresence();
+            _ = LauncherLinks.ListenAsync(linkName,
+                next => Dispatcher.BeginInvoke(() => launcher.OpenSection(next)), _linkLifetime.Token);
+            if (section is { } destination) launcher.OpenSection(destination);
         }
         finally { intro?.Close(); }
     }
-    protected override void OnExit(ExitEventArgs e) { _instance?.Dispose(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _linkLifetime.Cancel();
+        _linkLifetime.Dispose();
+        _instance?.Dispose();
+        base.OnExit(e);
+    }
 
     private async Task RenderPreviewAsync(string outputPath, bool includePlayerSkin, int previewWidth = 1000, int previewHeight = 620)
     {

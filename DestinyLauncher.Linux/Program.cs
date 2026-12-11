@@ -1,6 +1,8 @@
 using Avalonia;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using LibVLCSharp.Shared;
+using DestinyLauncher.Services;
 
 namespace DestinyLauncher.Linux;
 
@@ -14,6 +16,8 @@ internal static class Program
                 name == "libvlc" && NativeLibrary.TryLoad("libvlc.so.5", assembly, searchPath, out var handle)
                     ? handle : IntPtr.Zero);
         App.DataRoot = ReadDataRoot(args);
+        App.InitialSection = args.Length == 1 ? LauncherLinks.Parse(args[0]) : null;
+        if (args.Length == 1 && args[0].StartsWith("destiny-launcher:", StringComparison.OrdinalIgnoreCase) && App.InitialSection is null) return;
         App.StaticPreview = args.Contains("--no-video");
         for (var i = 0; i + 1 < args.Length; i++)
         {
@@ -29,6 +33,18 @@ internal static class Program
             }
         }
         if (App.IsVisualAudit) App.DataRoot ??= Path.Combine(Path.GetTempPath(), "DestinyLauncher-visual-audit", Guid.NewGuid().ToString("N"));
+        if (args.Length >= 2 && args[0] == "--after-update" && int.TryParse(args[1], out var parent) && parent > 0)
+        {
+            try { using var previous = Process.GetProcessById(parent); if (!previous.WaitForExit(15000)) return; }
+            catch (ArgumentException) { }
+        }
+        App.LinkName = LauncherLinks.Channel(new LauncherPaths(App.DataRoot).Root);
+        using var singleInstance = new Mutex(false, App.LinkName, out var first);
+        if (!first)
+        {
+            if (App.InitialSection is { } destination) LauncherLinks.ForwardAsync(App.LinkName, destination).GetAwaiter().GetResult();
+            return;
+        }
         BuildAvaloniaApp().StartWithClassicDesktopLifetime([]);
     }
 

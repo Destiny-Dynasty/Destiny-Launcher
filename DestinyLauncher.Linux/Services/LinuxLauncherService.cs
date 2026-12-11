@@ -189,6 +189,7 @@ public sealed class LinuxLauncherService : IDisposable
         };
         _settings.PlayerName = playerName;
         _config.Save(_settings);
+        progress.Report(("Preparando Minecraft", 0));
         return await new MinecraftService(_paths, _log).PrepareAndLaunchAsync(config, pack, progress, cancellationToken, session);
     }
 
@@ -199,13 +200,22 @@ public sealed class LinuxLauncherService : IDisposable
     private async Task DownloadMapAsync(PackEdition edition, IReadOnlyList<DataPackageReference>? packages,
         IProgress<(string status, double value)> progress, CancellationToken cancellationToken)
     {
-        if (packages is not { Count: > 0 } || !_settings.DownloadsMap(edition)) return;
-        try { await _dataPackages.SyncAsync(packages, progress, cancellationToken); }
+        if (packages is not { Count: > 0 } || !_settings.DownloadsMap(edition))
+        {
+            progress.Report((LaunchDownloadInfo.MapSkipped, 0));
+            return;
+        }
+        const string warning = "No se pudo actualizar el mapa del mundo; el juego genera lo que falte";
+        try
+        {
+            var result = await _dataPackages.SyncAsync(packages, progress, cancellationToken);
+            if (result.Skipped.Count > 0) progress.Report((warning, 1));
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _log.Error("World map download failed; launching without it", ex);
-            progress.Report(("No se pudo actualizar el mapa del mundo; el juego genera lo que falte", 1));
+            progress.Report((warning, 1));
         }
     }
 

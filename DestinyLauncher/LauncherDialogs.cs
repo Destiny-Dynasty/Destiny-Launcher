@@ -138,6 +138,7 @@ public sealed class SettingsPage : UserControl
     private readonly TextBox _javaArguments;
     private readonly CheckBox _multiAccount;
     private readonly CheckBox _autoJoin;
+    private readonly CheckBox _discordPresence;
     private readonly CheckBox _downloadMap;
     private readonly RadioButton _windowed;
     private readonly RadioButton _maximized;
@@ -152,6 +153,7 @@ public sealed class SettingsPage : UserControl
     public bool HasChanges => !_saved && (_installDirectory.Text != _originalBaseDirectory || _ramValue.Text != _source.RamGb.ToString()
         || _javaArguments.Text != _source.JavaArguments || (_multiAccount.IsChecked == true) != _source.MultiAccountEnabled
         || (_autoJoin.IsChecked == true) != _source.AutoJoinServer || (_downloadMap.IsChecked == true) != _source.DownloadsMap(_source.SelectedEdition)
+        || (_discordPresence.IsChecked == true) != _source.DiscordRichPresence
         || SelectedWindowMode != _source.WindowMode
         || _gameWidth.Text != _source.GameWidth.ToString() || _gameHeight.Text != _source.GameHeight.ToString());
     public Action? BackRequested { get; set; }
@@ -259,6 +261,18 @@ public sealed class SettingsPage : UserControl
         _autoJoin = new CheckBox { IsChecked = source.AutoJoinServer, Style = (Style)Application.Current.FindResource("AccountToggle") };
         AutomationProperties.SetName(_autoJoin, "Entrar automáticamente al servidor"); AutomationProperties.SetAutomationId(_autoJoin, "AutoJoinServerToggle");
         Grid.SetColumn(_autoJoin, 1); joinRow.Children.Add(_autoJoin); gameBody.Children.Add(joinRow);
+        var presenceRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        presenceRow.ColumnDefinitions.Add(new ColumnDefinition());
+        presenceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var presenceText = new StackPanel();
+        presenceText.Children.Add(Title("Discord Rich Presence"));
+        presenceText.Children.Add(Help("Muestra tu actividad del launcher en Discord.", new Thickness(0, 3, 12, 0)));
+        presenceRow.Children.Add(presenceText);
+        _discordPresence = new CheckBox { IsChecked = source.DiscordRichPresence, Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(_discordPresence, "Discord Rich Presence");
+        Grid.SetColumn(_discordPresence, 1); presenceRow.Children.Add(_discordPresence);
+        var presenceCard = Card(); presenceCard.Margin = new Thickness(0, 0, 0, 14); presenceCard.Child = presenceRow;
+        content.Children.Insert(content.Children.IndexOf(discord) + 1, presenceCard);
         // The world map, per edition (default: on in Destiny and Staff, off in Lite).
         var mapRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         mapRow.ColumnDefinitions.Add(new ColumnDefinition()); mapRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -356,6 +370,7 @@ public sealed class SettingsPage : UserControl
             catch (FormatException ex) { Error(ex.Message, _javaArguments); return; }
             var updated = new LauncherConfig { PlayerName = source.PlayerName, MicrosoftAccountId = source.MicrosoftAccountId, SelectedEdition = source.SelectedEdition, InstallDirectory = path,
                 MultiAccountEnabled = _multiAccount.IsChecked == true, Accounts = source.Accounts.ToList(), AutoJoinServer = _autoJoin.IsChecked == true,
+                DiscordRichPresence = _discordPresence.IsChecked == true,
                 GameWidth = width, GameHeight = height, WindowMode = SelectedWindowMode,
                 RamGb = ram, JavaArguments = _javaArguments.Text, MinecraftVersion = source.MinecraftVersion, FabricLoaderVersion = source.FabricLoaderVersion, Destiny = source.Destiny, DestinyLite = source.DestinyLite, DestinyStaff = source.DestinyStaff,
                 DownloadMapPackages = new Dictionary<PackEdition, bool>(source.DownloadMapPackages ?? []) };

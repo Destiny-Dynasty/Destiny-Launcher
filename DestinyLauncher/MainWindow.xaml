@@ -57,7 +57,7 @@
                         <StackPanel x:Name="SocialLinks" Grid.Row="2" Margin="0,4,0,12">
                             <Border Height="1" Background="{StaticResource Line}" Margin="24,0,24,8"/>
                             <Button x:Name="WebsiteLink" Style="{StaticResource SocialButton}" Tag="https://destinydynasty.site" Click="SocialLink_Click" ToolTip="Web oficial · Destiny Dynasty" AutomationProperties.Name="Abrir web oficial de Destiny Dynasty">
-                                <Path Data="{x:Static local:IconGlyphs.Globe}" Width="20" Height="20" Stretch="Uniform" StrokeThickness="1.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{x:Static local:IconGlyphs.Globe}" Width="22" Height="22" Stretch="Uniform" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                             </Button>
                             <Button x:Name="DiscordLink" Style="{StaticResource SocialButton}" Tag="https://dsc.gg/destiny-dynasty-mc" Click="SocialLink_Click" ToolTip="Discord · Comunidad de Destiny Dynasty" AutomationProperties.Name="Abrir Discord de Destiny Dynasty">
                                 <Path Data="{x:Static local:IconGlyphs.Discord}" Width="21" Height="18" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
@@ -181,6 +181,7 @@
                     <ContentControl x:Name="SettingsPageHost" Visibility="Collapsed"/>
                     <Border x:Name="StatusFooter" Grid.Row="1" Background="#161713" BorderBrush="#302D24" BorderThickness="0,1,0,0">
                         <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <ProgressBar x:Name="Progress" VerticalAlignment="Top" Height="3" Minimum="0" Maximum="1" Value="0" Visibility="Collapsed"/>
                             <Grid Margin="26,14,26,15">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -189,6 +190,11 @@
                                 <Button x:Name="RetryCheckButton" Grid.Column="2" Content="Comprobar" Click="RetryCheck_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
                                 <Button x:Name="CancelDownloadButton" Grid.Column="2" Content="Cancelar" Click="CancelDownload_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Grid>
+                            <StackPanel x:Name="LaunchSteps" Grid.Row="1" Margin="26,0,26,14" Visibility="Collapsed">
+                                <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Mods y configuraciones" FontSize="12"/><TextBlock Grid.Column="2" Foreground="{StaticResource Muted}" FontSize="11"/></Grid>
+                                <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Paquetes del mapa" FontSize="12"/><TextBlock Grid.Column="2" Foreground="{StaticResource Muted}" FontSize="11"/></Grid>
+                                <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Preparación de Minecraft" FontSize="12"/><TextBlock Grid.Column="2" Foreground="{StaticResource Muted}" FontSize="11"/></Grid>
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </Grid>

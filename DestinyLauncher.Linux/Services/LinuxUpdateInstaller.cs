@@ -38,6 +38,8 @@ internal static class LinuxUpdateInstaller
     internal static void Restart()
     {
         var start = new ProcessStartInfo("/usr/bin/destiny-launcher") { UseShellExecute = false };
+        start.ArgumentList.Add("--after-update");
+        start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (App.DataRoot is { } root)
         {
             start.ArgumentList.Add("--data-root");

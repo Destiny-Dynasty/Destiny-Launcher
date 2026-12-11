@@ -21,6 +21,7 @@ var root = Path.GetFullPath(args.FirstOrDefault() ?? "artifacts/storage-smoke");
 root = Path.Combine(root, Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var checks = new List<string>();
+await LauncherFeaturesAudit.Run(root, checks);
 void Check(bool condition, string message) { if (!condition) throw new Exception(message); checks.Add(message); }
 LauncherPaths Paths(string name) { var paths = new LauncherPaths(Path.Combine(root, name)); paths.Ensure(); return paths; }
 void Put(string path, string value) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, value); }

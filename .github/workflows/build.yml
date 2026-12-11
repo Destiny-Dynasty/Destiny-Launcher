@@ -64,7 +64,6 @@ jobs:
           path: artifacts/ci/installers/*.exe
           retention-days: 14
   linux-core:
-    # WPF is Windows-only. These checks validate shared backend code, not a Linux UI.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -87,6 +86,10 @@ jobs:
           xvfb-run -a dotnet run --project tools/LinuxSmoke -c Release -- artifacts/ci/linux-update --update-ui-only
           xvfb-run -a dotnet run --project DestinyLauncher.Linux -c Release -- --render-preview artifacts/ci/linux-update.png --page update
           test -s artifacts/ci/linux-update.png
+          for page in download sessions settings; do
+            xvfb-run -a dotnet run --project DestinyLauncher.Linux -c Release --no-build -- --render-preview "artifacts/ci/linux-$page.png" --page "$page"
+            test -s "artifacts/ci/linux-$page.png"
+          done
       - name: Upgrade an installed Debian package in place
         run: bash tools/test-linux-upgrade.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -95,4 +98,7 @@ jobs:
           path: |
             artifacts/ci/linux-file-access*
             artifacts/ci/linux-update*
+            artifacts/ci/linux-download.png
+            artifacts/ci/linux-sessions.png
+            artifacts/ci/linux-settings.png
           if-no-files-found: error

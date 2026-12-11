@@ -91,6 +91,7 @@ public sealed partial class MainWindow
             item.Click += (_, _) => action(); menu.Items.Add(item);
         }
         Add("Ajustes del juego", () => ShowPage("settings"));
+        Add("Tiempo de juego e historial", () => _ = ShowSessionsAsync());
         Add("Crear acceso directo en el escritorio", CreateDesktopShortcut);
         Add("Ver capturas", () => { var path = Path.Combine(_launcher.Paths.GameDirectory, "screenshots"); Directory.CreateDirectory(path); OpenPath(path); }, Directory.Exists(_launcher.Paths.GameDirectory));
         Add("Buscar actualizaciones", () => _ = RefreshCatalogAsync());
@@ -276,7 +277,14 @@ public sealed partial class MainWindow
         var opacity = surface.Opacity;
         surface.Opacity = opacity * .75; _video?.Pause(); _newsTimer.Stop();
         try { await dialog.ShowDialog(owner ?? this); }
-        finally { surface.Opacity = opacity; _activeDialog = owner; if (IsActive && _page == "home" && !_isBusy) _video?.Play(); UpdateNewsPlayback(); }
+        finally
+        {
+            surface.Opacity = opacity;
+            _activeDialog = owner;
+            if (IsActive && _page == "home" && !_isBusy) _video?.Play();
+            UpdateNewsPlayback();
+            TryOpenPendingSection();
+        }
     }
 }
 

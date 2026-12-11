@@ -45,7 +45,16 @@ public sealed class MinecraftService
                 && HasLocalProfile(instance, FabricProfile(config.MinecraftVersion, config.FabricLoaderVersion), config.MinecraftVersion))
                 parameters.VersionLoader = new LocalJsonVersionLoader(instance);
             var launcher = new MinecraftLauncher(parameters);
-            launcher.ByteProgressChanged += (_, e) => { if (e.TotalBytes > 0) progress.Report(("Preparando Minecraft", .05 + (double)e.ProgressedBytes / e.TotalBytes * .55)); };
+            var lastDownloadProgress = -250L;
+            var downloadClock = Stopwatch.StartNew();
+            launcher.ByteProgressChanged += (_, e) =>
+            {
+                if (e.TotalBytes <= 0) return;
+                var now = downloadClock.ElapsedMilliseconds;
+                var previous = Interlocked.Read(ref lastDownloadProgress);
+                if (e.ProgressedBytes < e.TotalBytes && (now - previous < 250 || Interlocked.CompareExchange(ref lastDownloadProgress, now, previous) != previous)) return;
+                progress.Report(($"Descargando Minecraft · {e.ProgressedBytes}/{e.TotalBytes} bytes", .05 + (double)e.ProgressedBytes / e.TotalBytes * .55));
+            };
             progress.Report(("Instalando Fabric " + config.FabricLoaderVersion, .74));
             using var fabricClient = new HttpClient();
             var fabric = new FabricInstaller(fabricClient);

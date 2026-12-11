@@ -88,7 +88,7 @@ internal sealed class JavaRuntimeService(LauncherPaths paths, AppLogger log, Htt
                             await target.WriteAsync(buffer.AsMemory(0, read), token);
                             if (total == size || Environment.TickCount64 - lastProgress >= 120)
                             {
-                                progress.Report(($"Descargando Java {major} · {total / 1048576d:F1} / {size / 1048576d:F1} MB", .60 + .12 * total / size));
+                                progress.Report(($"Descargando Java {major} · {total}/{size} bytes", .60 + .12 * total / size));
                                 lastProgress = Environment.TickCount64;
                             }
                         }
