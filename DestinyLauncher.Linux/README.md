@@ -24,7 +24,11 @@ El paquete `.deb` declara las dependencias de interfaz, integración de escritor
 sudo apt install libx11-6 libice6 libsm6 libfontconfig1 fonts-liberation xdg-utils libsecret-tools gnome-keyring libvlc5 libvlccore9 vlc-plugin-base vlc-plugin-video-output
 ```
 
-En Instalación, «Gestionar instalaciones» permite desinstalar cada modpack con confirmación explícita y abrir la desinstalación del paquete Debian. La desinstalación del launcher solicita autorización al sistema y conserva los perfiles, ajustes y modpacks; también puede hacerse desde el gestor de aplicaciones. La instalación Debian comprueba actualizaciones estables firmadas al abrirse; tras aceptar, descarga y verifica el paquete y abre el instalador del sistema. La instalación requiere intervención del usuario y el flujo completo aún debe probarse en Linux.
+En Instalación, «Gestionar instalaciones» permite desinstalar cada modpack con confirmación explícita y abrir la desinstalación del paquete Debian. La desinstalación del launcher solicita autorización al sistema y conserva los perfiles, ajustes y modpacks; también puede hacerse desde el gestor de aplicaciones.
+
+Desde la 1.3.1, el paquete Debian comprueba actualizaciones estables al abrir el launcher y muestra la versión, el tamaño y las novedades. Al pulsar «Actualizar», descarga y verifica el paquete firmado, solicita autorización administrativa con Polkit y usa APT para instalarlo sobre la versión anterior. Después vuelve a abrir el launcher con la cuenta del usuario. Los perfiles, ajustes, modpacks y mundos se conservan.
+
+Para pasar de la 1.3.0 o anterior a la 1.3.1, instala el nuevo paquete encima una vez con `sudo apt install ./destiny-launcher_1.3.1_amd64.deb` (o el archivo ARM64 si corresponde).
 
 ## Desarrollo
 
