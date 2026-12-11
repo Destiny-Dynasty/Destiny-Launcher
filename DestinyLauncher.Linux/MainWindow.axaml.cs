@@ -335,7 +335,7 @@ public sealed partial class MainWindow : Window
         PackLatestVersionText.Text = InstallLatestVersion.Text = latest;
         PackStateText.Text = string.IsNullOrEmpty(current) ? "Sin instalar" : current == latest ? "Actualizado" : _catalogError is null ? "Actualización disponible" : "Sin verificar";
         PackStateText.Foreground = Brush(string.IsNullOrEmpty(current) ? "#B3AC9E" : "#B3C09A");
-        PrimaryLabel.Text = InstallPrimaryLabel.Text = _checkingCatalog ? "COMPROBANDO" : string.IsNullOrEmpty(current) ? (_catalogError is null ? "INSTALAR" : "REINTENTAR") : current == latest || !_catalog.ContainsKey(_launcher.Settings.SelectedEdition) ? "JUGAR" : "ACTUALIZAR";
+        PrimaryLabel.Text = InstallPrimaryLabel.Text = _isBusy ? "PREPARANDO…" : _checkingCatalog ? "COMPROBANDO" : string.IsNullOrEmpty(current) ? (_catalogError is null ? "INSTALAR" : "REINTENTAR") : current == latest || !_catalog.ContainsKey(_launcher.Settings.SelectedEdition) ? "JUGAR" : "ACTUALIZAR";
         PrimaryButton.IsEnabled = InstallPrimaryButton.IsEnabled = GameOptionsButton.IsEnabled = !_isBusy && !_checkingCatalog;
         InstallationPathText.Text = _launcher.Paths.GameDirectory;
         ToolTip.SetTip(InstallationPathText, InstallationPathText.Text);
@@ -561,7 +561,7 @@ public sealed partial class MainWindow : Window
             _launchDownload = null;
             TryOpenPendingSection();
         }
-        PrimaryButton.IsEnabled = InstallPrimaryButton.IsEnabled = GameOptionsButton.IsEnabled = !busy && !_checkingCatalog;
+        UpdateVersions();
         DestinyButton.IsEnabled = LiteButton.IsEnabled = StaffButton.IsEnabled = !busy;
         UpdateVideo();
         UpdateNewsPlayback();
