@@ -408,30 +408,33 @@ public sealed partial class MainWindow : Window
         SetBusy(true, "Preparando el modpack y Java…");
         _launchDownload = new LaunchDownloadInfo();
         RenderLaunchSteps(_launchDownload.Steps);
-        SetPresence("Preparando el modpack");
         var sessions = new LocalSessions(_launcher.Paths);
         var attempt = sessions.Begin(_launcher.Settings, EditionText.Text ?? "Destiny");
         var result = "Error de arranque";
         int? recordedExit = null;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_uiLifetime.Token);
+        using var presenceStop = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
         _packCancellation = cancellation;
         CancelDownloadButton.IsEnabled = true;
         ProfileConfigurationAccessException? fileAccessError = null;
         var gameStarted = false;
         try
         {
+            var presenceReady = _presence.BeginPlayAsync(_launcher.Paths, _launcher.Settings.DiscordRichPresence, presenceStop.Token);
             var progress = new Progress<(string status, double value)>(SetDownloadProgress);
             using var session = signedIn
                 ? await _launcher.LaunchMicrosoftAsync(_launcher.Settings.SelectedEdition, progress, cancellation.Token)
                 : await _launcher.LaunchOfflineAsync(_launcher.Settings.SelectedEdition, _launcher.Settings.PlayerName, progress, cancellation.Token);
+            await presenceReady;
             gameStarted = true;
             CancelDownloadButton.IsVisible = false;
             SetStatus("Minecraft se está ejecutando", "");
             if (!session.Process.HasExited)
             {
                 attempt.GameStarted();
-                SetPresence(MinecraftPresenceSignal.GameActivity);
-                session.ObservePresence(SetPresence);
+                var rules = _presence.Rules(_launcher.Paths);
+                SetPresence(rules.Game);
+                session.ObservePresence(rules, SetPresence);
                 Hide();
             }
             try { await session.Process.WaitForExitAsync(_uiLifetime.Token); }
@@ -449,6 +452,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            presenceStop.Cancel();
             sessions.Finish(attempt, result, recordedExit);
             _packCancellation = null;
             if (!_uiLifetime.IsCancellationRequested)

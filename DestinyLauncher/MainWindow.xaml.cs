@@ -480,7 +480,7 @@ public partial class MainWindow : Window
         SetBusy(true, "Consultando versión");
         _launchDownload = new LaunchDownloadInfo();
         RenderLaunchSteps(_launchDownload.Steps);
-        SetPresence("Preparando el modpack");
+        using var presenceStop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var sessions = new LocalSessions(_paths);
         var attempt = sessions.Begin(_config, Pack.Name);
         var result = "Error de arranque";
@@ -491,6 +491,7 @@ public partial class MainWindow : Window
         var gameStarted = false;
         try
         {
+            var presenceReady = _presence.BeginPlayAsync(_paths, _config.DiscordRichPresence, presenceStop.Token);
             var progress = new Progress<(string status, double value)>(SetProgress);
             var pack = Pack;
             var installedVersion = Installed(pack);
@@ -559,6 +560,7 @@ public partial class MainWindow : Window
             }
             RegisterCurrentInstances(pack.Slug);
             SetProgress(("Preparando Minecraft", 0));
+            await presenceReady;
             using var session = await _minecraft.PrepareAndLaunchAsync(_config, pack, progress, _lifetime.Token, premiumSession);
             gameStarted = true;
             // A settings write failure after a successful start must never abandon the game
@@ -601,6 +603,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            presenceStop.Cancel();
             sessions.Finish(attempt, result, recordedExit);
             SetPresence();
             if (!_closed)
@@ -651,7 +654,7 @@ public partial class MainWindow : Window
         try
         {
             var reportedActivity = false;
-            session?.ObservePresence(text => { reportedActivity = true; SetPresence(text); });
+            session?.ObservePresence(_presence.Rules(_paths), text => { reportedActivity = true; SetPresence(text); });
             _optionalActivity.Cancel();
             _playerHeadCancellation?.Cancel();
             News.SuspendPlayback(true);
@@ -670,7 +673,7 @@ public partial class MainWindow : Window
             if (!process.HasExited && ready)
             {
                 attempt?.GameStarted();
-                if (!reportedActivity) SetPresence(MinecraftPresenceSignal.GameActivity);
+                if (!reportedActivity) SetPresence(_presence.Rules(_paths).Game);
                 PrimaryLabel.Text = "EN PARTIDA";
                 SetNotice("Minecraft en ejecución", "El launcher permanece en segundo plano durante la partida.", "Success");
                 Hide();

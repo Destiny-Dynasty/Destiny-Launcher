@@ -66,7 +66,7 @@ public sealed class MinecraftService
             _log.Info($"Minecraft preparation completed in {preparation.Elapsed.TotalSeconds:F2}s.");
             token.ThrowIfCancellationRequested();
             _log.Info($"Starting Minecraft: {config.PlayerName}, {profile}, {pack.Name}, {config.WindowMode}, {config.GameWidth}x{config.GameHeight}");
-            var presence = MinecraftPresenceSignal.Attach(process.StartInfo, _paths, config.DiscordRichPresence);
+            var presence = MinecraftPresenceSignal.Attach(process.StartInfo, config.DiscordRichPresence);
             startedSession = MinecraftGameSession.Start(process, profileContext, presence);
             await profileContext.AttachProcessAsync(startedSession.Process, CancellationToken.None);
             profileSession = null;

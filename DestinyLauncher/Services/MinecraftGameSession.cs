@@ -63,7 +63,7 @@ public sealed class MinecraftGameSession : IDisposable
         lock (_errorLock) return _errorTail.ToString();
     }
 
-    internal void ObservePresence(Action<string> update) => _presence?.Observe(update);
+    internal void ObservePresence(DiscordPresenceRules rules, Action<string> update) => _presence?.Observe(rules, update);
 
     internal Task CompleteAsync()
     {

@@ -26,9 +26,11 @@ public partial class MainWindow
         }
     }
 
-    internal void SetPresence(string text = DiscordPresence.LauncherActivity)
+    internal void SetPresence(string? text = null)
     {
-        if (!_previewMode && !_closed) _presence.Set(_config.DiscordRichPresence, text);
+        if (_previewMode || _closed) return;
+        var enabled = _config.DiscordRichPresence;
+        _presence.Set(enabled, enabled ? text ?? _presence.Rules(_paths).Launcher : "");
     }
 
     private void RenderLaunchSteps(LaunchStep[] steps)

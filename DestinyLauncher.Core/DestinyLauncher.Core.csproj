@@ -9,6 +9,7 @@
     <PackageReference Include="CmlLib.Core.Auth.Microsoft" Version="3.4.0" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\config\rich-presence.json" LogicalName="DestinyLauncher.RichPresence.json" />
     <Compile Include="..\DestinyLauncher\Services\AppLogger.cs" Link="Services\AppLogger.cs" />
     <Compile Include="..\DestinyLauncher\Services\FileSystemPathPolicy.cs" Link="Services\FileSystemPathPolicy.cs" />
     <Compile Include="..\DestinyLauncher\Models\LauncherModels.cs" Link="Models\LauncherModels.cs" />

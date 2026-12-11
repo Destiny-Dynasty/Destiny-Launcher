@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "launcher": "En el Launcher",
+  "preparing": "Preparando el modpack",
+  "menu": "En el menú",
+  "game": "En Minecraft",
+  "destinyDimension": "Explorando {world}",
+  "dimensions": {
+    "minecraft:overworld": "Explorando la Superficie",
+    "minecraft:the_nether": "Explorando el Nether",
+    "minecraft:the_end": "Explorando el End"
+  },
+  "namespaces": {
+    "minecells": "Explorando MineCells"
+  },
+  "zones": [
+    {
+      "dimension": "destinydynasty:voiomu",
+      "text": "Explorando Paradei",
+      "minX": -12082,
+      "maxX": 14924,
+      "minZ": 13198,
+      "maxZ": 40053
+    },
+    {
+      "dimension": "destinydynasty:voiomu",
+      "text": "Explorando Ryom",
+      "minX": -14393,
+      "maxX": 14393,
+      "minZ": -8521,
+      "maxZ": 12136
+    }
+  ]
+}

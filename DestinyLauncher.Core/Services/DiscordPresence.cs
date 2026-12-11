@@ -10,12 +10,24 @@ internal sealed class DiscordPresence(Func<CancellationToken, Task<Stream>>? tra
 {
     // Public application ID used by the desktop Rich Presence connection.
     internal const string ApplicationId = "1281237702100127817";
-    internal const string LauncherActivity = "En el Launcher";
     private sealed record Activity(string Text, long Start);
     private readonly Channel<Activity?> _updates = Channel.CreateBounded<Activity?>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
     private Task? _worker;
     private string? _lastText;
+    private DiscordPresenceRules? _rules;
+
+    internal DiscordPresenceRules Rules(LauncherPaths paths) => _rules ??= DiscordPresenceRules.ReadCached(paths);
+
+    internal async Task BeginPlayAsync(LauncherPaths paths, bool enabled, CancellationToken token)
+    {
+        if (!enabled) return;
+        Set(true, Rules(paths).Preparing);
+        var rules = await DiscordPresenceRules.RefreshAsync(paths, Rules(paths), token);
+        if (token.IsCancellationRequested) return;
+        _rules = rules;
+        Set(true, rules.Preparing);
+    }
 
     internal void Set(bool enabled, string text)
     {

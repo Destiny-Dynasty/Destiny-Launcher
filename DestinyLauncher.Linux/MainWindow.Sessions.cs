@@ -21,9 +21,11 @@ public sealed partial class MainWindow
         ShowPage(section switch { LauncherSection.Installation => "installation", LauncherSection.Settings => "settings", _ => "home" });
     }
 
-    private void SetPresence(string text = DiscordPresence.LauncherActivity)
+    private void SetPresence(string? text = null)
     {
-        if (!App.IsVisualAudit && !_uiLifetime.IsCancellationRequested) _presence.Set(_launcher.Settings.DiscordRichPresence, text);
+        if (App.IsVisualAudit || _uiLifetime.IsCancellationRequested) return;
+        var enabled = _launcher.Settings.DiscordRichPresence;
+        _presence.Set(enabled, enabled ? text ?? _presence.Rules(_launcher.Paths).Launcher : "");
     }
 
     private void TryOpenPendingSection()

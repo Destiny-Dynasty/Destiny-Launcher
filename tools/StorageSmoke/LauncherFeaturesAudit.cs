@@ -58,6 +58,7 @@ internal static class LauncherFeaturesAudit
         stop.Cancel();
         await listener;
 
+        var rules = await CheckPresenceFeed(paths, Check);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         if (OperatingSystem.IsLinux())
         {
@@ -70,9 +71,9 @@ internal static class LauncherFeaturesAudit
                 socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(runtime.FullName, "discord-ipc-0")));
                 socket.Listen(1);
                 using var linuxPresence = new DiscordPresence();
-                linuxPresence.Set(true, DiscordPresence.LauncherActivity);
+                linuxPresence.Set(true, rules.Launcher);
                 await using var connection = new NetworkStream(await socket.AcceptAsync(limit.Token), ownsSocket: true);
-                await CheckPresence(linuxPresence, connection, paths, Check, limit.Token);
+                await CheckPresence(linuxPresence, connection, rules, Check, limit.Token);
             }
             finally
             {
@@ -92,12 +93,68 @@ internal static class LauncherFeaturesAudit
             try { await pipe.ConnectAsync(token); return pipe; }
             catch { pipe.Dispose(); throw; }
         });
-        presence.Set(true, DiscordPresence.LauncherActivity);
+        presence.Set(true, rules.Launcher);
         await server.WaitForConnectionAsync(limit.Token);
-        await CheckPresence(presence, server, paths, Check, limit.Token);
+        await CheckPresence(presence, server, rules, Check, limit.Token);
     }
 
-    private static async Task CheckPresence(DiscordPresence presence, Stream server, LauncherPaths paths, Action<bool, string> Check, CancellationToken token)
+    private static async Task<DiscordPresenceRules> CheckPresenceFeed(LauncherPaths paths, Action<bool, string> Check)
+    {
+        var bundled = DiscordPresenceRules.ReadCached(paths);
+        Check(bundled.ForPosition("destinydynasty:voiomu", -12082, -64, 13198) == "Explorando Paradei"
+            && bundled.ForPosition("destinydynasty:voiomu", 14924, 320, 40053) == "Explorando Paradei"
+            && bundled.ForPosition("destinydynasty:voiomu", -14393, -64, -8521) == "Explorando Ryom"
+            && bundled.ForPosition("destinydynasty:voiomu", 14393, 320, 12136) == "Explorando Ryom"
+            && bundled.ForPosition("destinydynasty:voiomu", 0, 70, 13000) == "Explorando Voiomu",
+            "Paradei and Ryom include their X/Z borders at any height and leave the gap as Voiomu");
+        Check(bundled.ForPosition("minecells:promenade", 0, 70, 13000) == "Explorando MineCells"
+            && bundled.ForPosition("minecells:new/level", 0, 70, 13000) == "Explorando MineCells"
+            && bundled.ForPosition("minecraft:the_end", 0, 70, 13000) == "Explorando el End"
+            && bundled.ForPosition("minecraft:the_nether", 0, 70, 13000) == "Explorando el Nether"
+            && bundled.ForPosition("minecraft:overworld", 0, 70, 13000) == "Explorando la Superficie",
+            "MineCells uses a namespace rule and vanilla keeps its dimension-specific texts");
+        using var client = new HttpClient(new PresenceFeedHandler(Check,
+            JsonSerializer.Serialize(bundled with { Menu = "En el menú alternativo", Preparing = "Cargando Destiny" }, JsonSerializerOptions.Web),
+            JsonSerializer.Serialize(bundled with
+            {
+                Menu = "En el menú actualizado",
+                Zones = [bundled.Zones[0] with { Text = "Visitando Paradei", MaxX = 10 }, bundled.Zones[1]]
+            }, JsonSerializerOptions.Web),
+            """{"schemaVersion":1,"zones":[]}""", null));
+        var first = await DiscordPresenceRules.RefreshAsync(paths, bundled, CancellationToken.None, client);
+        var next = await DiscordPresenceRules.RefreshAsync(paths, first, CancellationToken.None, client);
+        Check(first.Menu == "En el menú alternativo" && first.Preparing == "Cargando Destiny"
+            && next.Menu == "En el menú actualizado" && next.ForPosition("destinydynasty:voiomu", 10, 70, 20000) == "Visitando Paradei"
+            && next.ForPosition("destinydynasty:voiomu", 11, 70, 20000) == "Explorando Voiomu",
+            "Consecutive play refreshes pick up changed phrases and changed coordinates");
+        var invalid = await DiscordPresenceRules.RefreshAsync(paths, next, CancellationToken.None, client);
+        var offline = await DiscordPresenceRules.RefreshAsync(paths, invalid, CancellationToken.None, client);
+        Check(ReferenceEquals(next, invalid) && ReferenceEquals(next, offline)
+            && DiscordPresenceRules.ReadCached(paths).Menu == next.Menu,
+            "Bad or unavailable remote rules preserve the last validated session and disk cache");
+        return next;
+    }
+
+    private sealed class PresenceFeedHandler(Action<bool, string> check, params string?[] content) : HttpMessageHandler
+    {
+        private int _request;
+        private string? _lastQuery;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            check(uri.GetLeftPart(UriPartial.Path) == DiscordPresenceRules.FeedUri.AbsoluteUri
+                && uri.Query.StartsWith("?check=", StringComparison.Ordinal) && uri.Query != _lastQuery
+                && request.Headers.CacheControl?.NoCache == true, "Each presence refresh reads the configured GitHub path with a fresh request");
+            _lastQuery = uri.Query;
+            var body = content[_request++];
+            return body is not null
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) })
+                : Task.FromException<HttpResponseMessage>(new HttpRequestException("offline"));
+        }
+    }
+
+    private static async Task CheckPresence(DiscordPresence presence, Stream server, DiscordPresenceRules rules, Action<bool, string> Check, CancellationToken token)
     {
         using var handshake = await Frame(server, 0, token);
         var ready = """{"cmd":"DISPATCH","evt":"READY"}"""u8.ToArray();
@@ -113,30 +170,31 @@ internal static class LauncherFeaturesAudit
             && activity.GetProperty("buttons").GetArrayLength() == 2
             && activity.GetProperty("timestamps").GetProperty("start").GetInt64() > 0, "The new Discord application receives the launcher activity and community buttons");
 
-        var config = Directory.CreateDirectory(Path.Combine(paths.GameDirectory, "config", "destinydynasty"));
-        await File.WriteAllTextAsync(Path.Combine(config.FullName, "launcher-presence-zones.json"), """
-            [
-              {"dimension":"destinydynasty:paradei","name":"Cripta","minX":-50,"maxX":-20,"minY":0,"maxY":15,"minZ":80,"maxZ":120},
-              {"dimension":"destinydynasty:paradei","name":"Ciudadela","minX":-80,"maxX":0,"minZ":40,"maxZ":160}
-            ]
-            """, token);
         var java = new ProcessStartInfo { UseShellExecute = false };
         java.Environment[MinecraftPresenceSignal.EnvironmentKey] = "unused";
-        Check(MinecraftPresenceSignal.Attach(java, paths, false) is null
+        Check(MinecraftPresenceSignal.Attach(java, false) is null
             && !java.Environment.ContainsKey(MinecraftPresenceSignal.EnvironmentKey), "Opting out disables the local coordinate channel");
-        using var signal = MinecraftPresenceSignal.Attach(java, paths, true) ?? throw new InvalidOperationException("The game activity channel is unavailable.");
-        signal.Observe(text => presence.Set(true, text));
+        using var signal = MinecraftPresenceSignal.Attach(java, true) ?? throw new InvalidOperationException("The game activity channel is unavailable.");
+        signal.Observe(rules with
+        {
+            Zones =
+            [
+                new("destinydynasty:paradei", "Explorando Cripta", -50, -20, 80, 120, 0, 15),
+                new("destinydynasty:paradei", "Explorando Ciudadela", -80, 0, 40, 160, null, null),
+                .. rules.Zones
+            ]
+        }, text => presence.Set(true, text));
         var address = java.Environment[MinecraftPresenceSignal.EnvironmentKey]!.Split(':');
         using var sender = new UdpClient(AddressFamily.InterNetwork);
         sender.Connect(IPAddress.Loopback, int.Parse(address[0], System.Globalization.CultureInfo.InvariantCulture));
         await sender.SendAsync(Encoding.ASCII.GetBytes("00000000000000000000000000000000|destinydynasty:paradei|-50|10|80").AsMemory(), token);
         foreach (var (packet, expected) in new[]
         {
-            ("menu", "En el menú"),
+            ("menu", rules.Menu),
             ("destinydynasty:paradei|-50|15|80", "Explorando Cripta"),
             ("destinydynasty:paradei|-50|16|80", "Explorando Ciudadela"),
             ("destinydynasty:paradei|20|64|80", "Explorando Paradei"),
-            ("menu", "En el menú")
+            ("menu", rules.Menu)
         })
         {
             await sender.SendAsync(Encoding.ASCII.GetBytes(address[1] + "|" + packet).AsMemory(), token);
