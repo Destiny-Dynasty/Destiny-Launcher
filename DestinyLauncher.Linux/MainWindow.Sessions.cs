@@ -36,17 +36,9 @@ public sealed partial class MainWindow
         Avalonia.Threading.Dispatcher.UIThread.Post(() => OpenSection(section));
     }
 
-    private void RenderLaunchSteps(string[] states)
+    private void RenderLaunchSteps(LaunchStep[] steps)
     {
-        for (var i = 0; i < states.Length; i++)
-        {
-            var row = (Grid)LaunchSteps.Children[i];
-            var icon = (TextBlock)row.Children[0];
-            var status = (TextBlock)row.Children[2];
-            status.Text = states[i];
-            icon.Text = states[i] switch { "Completado" => "✓", "Pendiente" or "Omitido" => "○", "Sin actualizar" => "!", _ => "◉" };
-            icon.Foreground = Brush(states[i] == "Completado" ? "#A8C398" : states[i] == "Pendiente" ? "#B3AC9E" : "#E2C58B");
-        }
+        if (!ReferenceEquals(LaunchStepRows.ItemsSource, steps)) LaunchStepRows.ItemsSource = steps;
         LaunchSteps.IsVisible = true;
     }
 

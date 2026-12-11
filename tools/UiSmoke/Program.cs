@@ -1177,11 +1177,11 @@ internal static partial class Program
         var bounds = control.TransformToAncestor(window).TransformBounds(new Rect(control.RenderSize));
         Assert(bounds.Left >= -1 && bounds.Right <= window.ActualWidth + 1 && bounds.Width > 0, description);
     }
-    private static void Capture(Window window, string name, double scale = 1)
+    private static void Capture(FrameworkElement element, string name, double scale = 1)
     {
-        window.UpdateLayout();
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * scale), (int)Math.Ceiling(window.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-        bitmap.Render(window);
+        element.UpdateLayout();
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * scale), (int)Math.Ceiling(element.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(element);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(Path.Combine(_output, name + ".png")); encoder.Save(file);
     }

@@ -5,7 +5,7 @@ namespace DestinyLauncher.Models;
 
 internal sealed partial class LaunchDownloadInfo
 {
-    internal static readonly string[] Stages = ["Mods y configuraciones", "Paquetes del mapa", "Preparación de Minecraft"];
+    private static readonly string[] Stages = ["Mods y configuraciones", "Paquetes del mapa", "Preparación de Minecraft"];
     internal const string MapSkipped = "Mapa omitido";
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private string? _transfer;
@@ -16,24 +16,27 @@ internal sealed partial class LaunchDownloadInfo
     private bool _mapFailed;
     private int _stage;
     private string _state = "Comprobando";
+    private LaunchStep[]? _steps;
 
     [GeneratedRegex(@"^(Descargando .+) · (\d+)/(\d+) bytes$")]
     private static partial Regex ByteProgress();
 
-    internal string[] Steps => Stages.Select((_, index) => index == 1 && _mapSkipped ? "Omitido"
-        : index == 1 && _mapFailed ? "Sin actualizar"
-        : index < _stage ? "Completado" : index > _stage ? "Pendiente" : _state).ToArray();
+    internal LaunchStep[] Steps => _steps ??= Stages.Select((title, index) => new LaunchStep(title,
+        index == 1 && _mapSkipped ? "Omitido" : index == 1 && _mapFailed ? "Sin actualizar"
+        : index < _stage ? "Completado" : index > _stage ? "Pendiente" : _state)).ToArray();
 
     internal string Update(string message, double? elapsed = null)
     {
         var now = elapsed ?? _clock.Elapsed.TotalSeconds;
         var lower = message.ToLowerInvariant();
+        var previousSteps = (_stage, _state, _mapSkipped, _mapFailed);
         if (message == MapSkipped) _mapSkipped = true;
         if (lower.StartsWith("no se pudo actualizar el mapa")) _mapFailed = true;
         if (lower.Contains("mapa")) _stage = Math.Max(1, _stage);
         if (lower.Contains("minecraft") || lower.Contains("java") || lower.Contains("fabric"))
             _stage = 2;
         _state = lower.StartsWith("descargando") ? "Descargando" : lower.StartsWith("comprobando") || _stage == 0 ? "Comprobando" : "Preparando";
+        if (previousSteps != (_stage, _state, _mapSkipped, _mapFailed)) _steps = null;
         var match = ByteProgress().Match(message);
         if (!match.Success || !long.TryParse(match.Groups[2].Value, out var done) ||
             !long.TryParse(match.Groups[3].Value, out var total) || total <= 0) return "";
@@ -61,4 +64,32 @@ internal sealed partial class LaunchDownloadInfo
             ? $"{Math.Ceiling(seconds / 60):0} min" : $"{Math.Ceiling(seconds):0} s";
         return $"{speedText}  ·  Quedan ~{eta}";
     }
+}
+
+internal sealed record LaunchStep(string Title, string Status)
+{
+    public bool Active => Status is "Descargando" or "Preparando" or "Comprobando";
+    public string Outline => Status switch
+    {
+        "Completado" => "#8F7943",
+        "Sin actualizar" => "#AF8B53",
+        "Omitido" or "Pendiente" => "#69655E",
+        _ => "#F3C06B"
+    };
+    public string Accent => Status switch
+    {
+        "Completado" => "#C1AE79",
+        "Sin actualizar" => "#D8AE7D",
+        "Omitido" or "Pendiente" => "#ACA79C",
+        _ => "#F1C273"
+    };
+    public string Glyph => Status switch
+    {
+        "Completado" => "M 2,6 L 5,9 10,3",
+        "Descargando" => "M 6,2 V 8 M 3.5,5.5 L 6,8 8.5,5.5 M 3,10 H 9",
+        "Comprobando" or "Preparando" => "M 6,2 V 6 L 8.5,7.5",
+        "Sin actualizar" => "M 6,2 V 7 M 6,9.5 V 10",
+        "Omitido" => "M 3,6 H 9",
+        _ => "M 0,0"
+    };
 }

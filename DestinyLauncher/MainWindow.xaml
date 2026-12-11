@@ -13,6 +13,7 @@
         <shell:WindowChrome CaptionHeight="40" ResizeBorderThickness="0" CornerRadius="36" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="ShowActiveDownloadStep"/>
         <!-- Decode a shared, small source first; Fant resampling then resolves the final DPI size.
              The original full-detail artwork remains unchanged in the banner. -->
         <BitmapImage x:Key="SmallEmblem" UriSource="/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/destiny-emblem.png" DecodePixelWidth="112" CacheOption="OnLoad"/>
@@ -182,19 +183,79 @@
                     <Border x:Name="StatusFooter" Grid.Row="1" Background="#161713" BorderBrush="#302D24" BorderThickness="0,1,0,0">
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <ProgressBar x:Name="Progress" VerticalAlignment="Top" Height="3" Minimum="0" Maximum="1" Value="0" Visibility="Collapsed"/>
-                            <Grid Margin="26,14,26,15">
+                            <ProgressBar x:Name="Progress" VerticalAlignment="Top" Height="4" Minimum="0" Maximum="1" Value="0" Visibility="Collapsed"/>
+                            <Grid>
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Margin" Value="26,14,26,15"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visibility, ElementName=LaunchSteps}" Value="Visible">
+                                                <Setter Property="Margin" Value="26,15,26,6"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Ellipse x:Name="StatusDot" Width="5" Height="5" Fill="{StaticResource Gold}" VerticalAlignment="Top" Margin="0,6,0,0"/>
-                                <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock x:Name="StatusText" Text="Preparando launcher" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/><TextBlock x:Name="StatusDetail" FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel>
+                                <Ellipse x:Name="StatusDot" Width="5" Height="5" Fill="{StaticResource Gold}" VerticalAlignment="Top" Margin="0,7,0,0"/>
+                                <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                    <TextBlock x:Name="StatusText" Text="Preparando launcher" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="StatusDetail" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
                                 <Button x:Name="RetryCheckButton" Grid.Column="2" Content="Comprobar" Click="RetryCheck_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
                                 <Button x:Name="CancelDownloadButton" Grid.Column="2" Content="Cancelar" Click="CancelDownload_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Grid>
-                            <StackPanel x:Name="LaunchSteps" Grid.Row="1" Margin="26,0,26,14" Visibility="Collapsed">
-                                <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Mods y configuraciones" FontSize="12"/><TextBlock Grid.Column="2" Foreground="{StaticResource Muted}" FontSize="11"/></Grid>
-                                <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Paquetes del mapa" FontSize="12"/><TextBlock Grid.Column="2" Foreground="{StaticResource Muted}" FontSize="11"/></Grid>
-                                <Grid Margin="0,2"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Preparación de Minecraft" FontSize="12"/><TextBlock Grid.Column="2" Foreground="{StaticResource Muted}" FontSize="11"/></Grid>
-                            </StackPanel>
+                            <Grid x:Name="LaunchSteps" Grid.Row="1" Margin="17,0,17,11" Visibility="Collapsed">
+                                <Border Width="1" HorizontalAlignment="Left" Margin="26,15,0,15" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#8F7943" Offset="0"/>
+                                            <GradientStop Color="#8F7943" Offset=".5"/>
+                                            <GradientStop Color="#565248" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <ItemsControl x:Name="LaunchStepRows">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Height="30">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="53"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid x:Name="ActiveStepBackground" Grid.ColumnSpan="3" Margin="0,2"
+                                                      Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
+                                                    <Border CornerRadius="4" BorderThickness="1" BorderBrush="#748F6B35">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                <GradientStop Color="#46CA9A49" Offset="0"/>
+                                                                <GradientStop Color="#24BA8B3B" Offset=".14"/>
+                                                                <GradientStop Color="#1DBA8B3B" Offset="1"/>
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+                                                    <Border Width="2" HorizontalAlignment="Left" Background="#F3C06B" CornerRadius="2,0,0,2"/>
+                                                </Grid>
+                                                <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Ellipse Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
+                                                        <Ellipse.Fill>
+                                                            <RadialGradientBrush>
+                                                                <GradientStop Color="#A0EDB354" Offset=".48"/>
+                                                                <GradientStop Color="#00EDB354" Offset="1"/>
+                                                            </RadialGradientBrush>
+                                                        </Ellipse.Fill>
+                                                    </Ellipse>
+                                                    <Ellipse Width="18" Height="18" Fill="#1A1914" Stroke="{Binding Outline}" StrokeThickness="1.2"/>
+                                                    <Path Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{Binding Glyph}"
+                                                          Stroke="{Binding Accent}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                                </Grid>
+                                                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="5,0,14,0"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Accent}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
                         </Grid>
                     </Border>
                 </Grid>

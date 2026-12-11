@@ -124,13 +124,69 @@
             <StackPanel Grid.Row="2" Margin="0,16,7,0"><TextBlock x:Name="SettingsValidation" Foreground="#E0A396" FontSize="12" TextWrapping="Wrap" IsVisible="False" Margin="0,0,0,10"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10"><Button Classes="dialog" Content="Volver" MinWidth="108" Height="40" Click="Home_Click"/><Button Classes="gold" Content="Guardar ajustes" MinWidth="144" Height="40" Click="SaveSettings_Click"/></StackPanel></StackPanel>
           </Grid>
           <Border x:Name="StatusFooter" Grid.Row="1" Background="#161713" BorderBrush="#302D24" BorderThickness="0,1,0,0">
+            <Border.Styles>
+              <Style Selector="Grid.launch-summary"><Setter Property="Margin" Value="26,14,26,15"/></Style>
+              <Style Selector="Grid.launch-summary.has-steps"><Setter Property="Margin" Value="26,15,26,6"/></Style>
+            </Border.Styles>
             <StackPanel>
-            <Grid><ProgressBar x:Name="Progress" Foreground="#C6A362" Background="#27251D" VerticalAlignment="Top" Height="3" Minimum="0" Maximum="1" Value="0" IsVisible="False"/><Grid Margin="26,14,26,15" ColumnDefinitions="20,*,Auto"><Ellipse x:Name="StatusDot" Width="5" Height="5" Fill="#C6A362" VerticalAlignment="Top" Margin="0,6,0,0"/><StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock x:Name="StatusText" Text="Preparando launcher" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock x:Name="StatusDetail" FontSize="11" Foreground="#B3AC9E" TextWrapping="Wrap" Margin="0,4,0,0"/></StackPanel><Button x:Name="RetryCheckButton" Grid.Column="2" Content="Comprobar" Click="Refresh_Click" IsVisible="False"/><Button x:Name="CancelDownloadButton" Grid.Column="2" Content="Cancelar" Click="CancelDownload_Click" IsVisible="False"/></Grid></Grid>
-            <StackPanel x:Name="LaunchSteps" Margin="26,0,26,14" IsVisible="False">
-              <Grid ColumnDefinitions="20,*,Auto" Margin="0,2"><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Mods y configuraciones" FontSize="12"/><TextBlock Grid.Column="2" Foreground="#B3AC9E" FontSize="11"/></Grid>
-              <Grid ColumnDefinitions="20,*,Auto" Margin="0,2"><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Paquetes del mapa" FontSize="12"/><TextBlock Grid.Column="2" Foreground="#B3AC9E" FontSize="11"/></Grid>
-              <Grid ColumnDefinitions="20,*,Auto" Margin="0,2"><TextBlock FontSize="12"/><TextBlock Grid.Column="1" Text="Preparación de Minecraft" FontSize="12"/><TextBlock Grid.Column="2" Foreground="#B3AC9E" FontSize="11"/></Grid>
-            </StackPanel>
+              <Grid>
+                <ProgressBar x:Name="Progress" Foreground="#C6A362" Background="#27251D" VerticalAlignment="Top" Height="4" Minimum="0" Maximum="1" Value="0" IsVisible="False"/>
+                <Grid Classes="launch-summary" Classes.has-steps="{Binding #LaunchSteps.IsVisible}" ColumnDefinitions="20,*,Auto">
+                  <Ellipse x:Name="StatusDot" Width="5" Height="5" Fill="#C6A362" VerticalAlignment="Top" Margin="0,7,0,0"/>
+                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                    <TextBlock x:Name="StatusText" Text="Preparando launcher" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="StatusDetail" FontSize="12" Foreground="#B3AC9E" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                  </StackPanel>
+                  <Button x:Name="RetryCheckButton" Grid.Column="2" Content="Comprobar" Click="Refresh_Click" IsVisible="False"/>
+                  <Button x:Name="CancelDownloadButton" Grid.Column="2" Content="Cancelar" Click="CancelDownload_Click" IsVisible="False"/>
+                </Grid>
+              </Grid>
+              <Grid x:Name="LaunchSteps" Margin="17,0,17,11" IsVisible="False">
+                <Border Width="1" HorizontalAlignment="Left" Margin="26,15,0,15" IsHitTestVisible="False">
+                  <Border.Background>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                      <GradientStop Color="#8F7943" Offset="0"/>
+                      <GradientStop Color="#8F7943" Offset=".5"/>
+                      <GradientStop Color="#565248" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Border.Background>
+                </Border>
+                <ItemsControl x:Name="LaunchStepRows">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid Height="30" ColumnDefinitions="53,*,Auto">
+                        <Grid Grid.ColumnSpan="3" Margin="0,2" IsVisible="{Binding Active}">
+                          <Border CornerRadius="4" BorderThickness="1" BorderBrush="#748F6B35">
+                            <Border.Background>
+                              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                <GradientStop Color="#46CA9A49" Offset="0"/>
+                                <GradientStop Color="#24BA8B3B" Offset=".14"/>
+                                <GradientStop Color="#1DBA8B3B" Offset="1"/>
+                              </LinearGradientBrush>
+                            </Border.Background>
+                          </Border>
+                          <Border Width="2" HorizontalAlignment="Left" Background="#F3C06B" CornerRadius="2,0,0,2"/>
+                        </Grid>
+                        <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                          <Ellipse IsVisible="{Binding Active}">
+                            <Ellipse.Fill>
+                              <RadialGradientBrush>
+                                <GradientStop Color="#A0EDB354" Offset=".48"/>
+                                <GradientStop Color="#00EDB354" Offset="1"/>
+                              </RadialGradientBrush>
+                            </Ellipse.Fill>
+                          </Ellipse>
+                          <Ellipse Width="18" Height="18" Fill="#1A1914" Stroke="{Binding Outline}" StrokeThickness="1.2"/>
+                          <Path Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{Binding Glyph}"
+                                Stroke="{Binding Accent}" StrokeThickness="1.25" StrokeLineCap="Round" StrokeJoin="Round"/>
+                        </Grid>
+                        <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="5,0,14,0"/>
+                        <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="{Binding Accent}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Grid>
             </StackPanel>
           </Border>
         </Grid>

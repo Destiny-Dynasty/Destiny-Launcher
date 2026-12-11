@@ -37,10 +37,12 @@ internal static class LauncherFeaturesAudit
         progress.Update("Descargando mapa · 0/20971520 bytes", 0);
         var label = progress.Update("Descargando mapa · 10485760/20971520 bytes", 2);
         Check(label.Contains("MB/s") && label.Contains("~2 s")
-            && progress.Steps.SequenceEqual(new[] { "Completado", "Descargando", "Pendiente" }), "Download ETA uses received bytes and reflects the current and upcoming phases");
+            && progress.Steps.Select(step => step.Status).SequenceEqual(new[] { "Completado", "Descargando", "Pendiente" })
+            && progress.Steps.Single(step => step.Active).Title == "Paquetes del mapa", "Download ETA and the highlighted step reflect the active transfer");
         progress.Update("No se pudo actualizar el mapa del mundo");
         progress.Update("Preparando Minecraft");
-        Check(progress.Steps[1] == "Sin actualizar", "Optional map failure is not shown as completed");
+        Check(progress.Steps[1] is { Status: "Sin actualizar", Active: false } && progress.Steps[2].Active,
+            "Optional map failure is shown separately from the active Minecraft step");
         Check(LauncherLinks.Parse("destiny-launcher://sesiones") == LauncherSection.Sessions
             && LauncherLinks.Parse("destiny-launcher://ajustes?run=anything") is null
             && LauncherLinks.Parse("destiny-launcher://jugar") is null, "External URLs can navigate only to known, non-executing sections");
