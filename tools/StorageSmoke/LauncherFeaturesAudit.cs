@@ -165,10 +165,15 @@ internal static class LauncherFeaturesAudit
         await server.WriteAsync(reply, token);
         using var launcher = await Frame(server, 1, token);
         var activity = launcher.RootElement.GetProperty("args").GetProperty("activity");
+        var buttons = activity.GetProperty("buttons");
         Check(handshake.RootElement.GetProperty("client_id").GetString() == "1281237702100127817"
             && activity.GetProperty("details").GetString() == "En el Launcher"
-            && activity.GetProperty("buttons").GetArrayLength() == 2
-            && activity.GetProperty("timestamps").GetProperty("start").GetInt64() > 0, "The new Discord application receives the launcher activity and community buttons");
+            && buttons.GetArrayLength() == 2
+            && buttons[0].GetProperty("label").GetString() == "Abrir launcher"
+            && buttons[0].GetProperty("url").GetString() == "https://destinydynasty.site/abrir-launcher?abrir=1"
+            && buttons[1].GetProperty("label").GetString() == "Sitio web"
+            && buttons[1].GetProperty("url").GetString() == "https://destinydynasty.site"
+            && activity.GetProperty("timestamps").GetProperty("start").GetInt64() > 0, "Discord receives the launcher activity and the two HTTPS buttons");
 
         var java = new ProcessStartInfo { UseShellExecute = false };
         java.Environment[MinecraftPresenceSignal.EnvironmentKey] = "unused";

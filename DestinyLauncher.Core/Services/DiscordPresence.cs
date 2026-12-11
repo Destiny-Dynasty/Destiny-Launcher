@@ -130,8 +130,8 @@ internal sealed class DiscordPresence(Func<CancellationToken, Task<Stream>>? tra
                 details = activity.Text,
                 timestamps = new { start = activity.Start },
                 buttons = new[] {
-                    new { label = "Comunidad de Discord", url = "https://dsc.gg/destiny-dynasty-mc" },
-                    new { label = "Web de Destiny", url = "https://destinydynasty.site" }
+                    new { label = "Abrir launcher", url = LauncherLinks.BrowserOpenUrl },
+                    new { label = "Sitio web", url = "https://destinydynasty.site" }
                 }
             }
         }

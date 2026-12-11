@@ -8,6 +8,11 @@ internal enum LauncherSection : byte { Home = 1, Installation, Settings, Session
 
 internal static class LauncherLinks
 {
+    internal const string BrowserOpenUrl = "https://destinydynasty.site/abrir-launcher?abrir=1";
+    internal const string GameRunningTitle = "Minecraft en ejecución";
+    internal const string GameRunningMessage = "Cierra Minecraft para acceder al launcher. La sección solicitada se abrirá cuando termine el juego.";
+    internal const string WarningGlyph = "M12 3 L22 20 H2 Z M12 9 V13.5 M12 17 H12.1";
+
     internal static LauncherSection? Parse(string value) => value.ToLowerInvariant() switch
     {
         "destiny-launcher://inicio" or "destiny-launcher://inicio/" => LauncherSection.Home,

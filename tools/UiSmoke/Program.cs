@@ -1070,6 +1070,22 @@ internal static partial class Program
                 "Play and installation stay locked during the game session");
             Assert(!news.IsPlaying && !Get<ProgressBar>(window, "Progress").IsIndeterminate,
                 "Hidden launcher stops carousel and indeterminate progress animations");
+            var linkChannel = LauncherLinks.Channel(window.DataPaths.Root);
+            using var linkLifetime = new CancellationTokenSource();
+            var linkListener = LauncherLinks.ListenAsync(linkChannel,
+                section => window.Dispatcher.BeginInvoke(() => window.OpenSection(section)), linkLifetime.Token);
+            Assert(await LauncherLinks.ForwardAsync(linkChannel, LauncherSection.Home), "The running launcher receives a deep link");
+            await Idle();
+            var linkAlert = Application.Current.Windows.OfType<Window>().SingleOrDefault(dialog => dialog.Title == LauncherLinks.GameRunningTitle);
+            Assert(linkAlert is { IsVisible: true, Topmost: true } && !window.IsVisible && !game.HasExited,
+                "A link during play opens a warning without restoring the launcher or stopping the game");
+            Assert(await LauncherLinks.ForwardAsync(linkChannel, LauncherSection.Settings), "A second deep link can change the queued section");
+            await Idle();
+            Assert(Application.Current.Windows.OfType<Window>().Count(dialog => dialog.Title == LauncherLinks.GameRunningTitle) == 1,
+                "Repeated links reuse the existing warning");
+            Capture(linkAlert!, "deep-link-game-running");
+            linkLifetime.Cancel();
+            await linkListener;
             var heartbeats = 0;
             var responsiveness = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
             responsiveness.Tick += (_, _) => heartbeats++;
@@ -1103,6 +1119,10 @@ internal static partial class Program
                 "Carousel remains stopped beyond its normal five-second interval throughout the game");
             var exitCode = await session.WaitAsync(TimeSpan.FromSeconds(10));
             window.EndAuditProgress();
+            await Idle();
+            Assert(!linkAlert!.IsVisible && Get<ContentControl>(window, "SettingsPageHost").IsVisible,
+                "Game exit closes the warning and opens the most recent requested section");
+            window.OpenSection(LauncherSection.Home);
             Assert(filesBefore.All(f => File.Exists(f.Key) && f.Value.SequenceEqual(File.ReadAllBytes(f.Key))),
                 "Background wait and restoration preserve the isolated profile and installation files");
             window.SetAuditState("1.4.7", Check("1.4.7", false));

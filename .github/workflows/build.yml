@@ -86,7 +86,7 @@ jobs:
           xvfb-run -a dotnet run --project tools/LinuxSmoke -c Release -- artifacts/ci/linux-update --update-ui-only
           xvfb-run -a dotnet run --project DestinyLauncher.Linux -c Release -- --render-preview artifacts/ci/linux-update.png --page update
           test -s artifacts/ci/linux-update.png
-          for page in download sessions settings; do
+          for page in download sessions settings game-running-link; do
             xvfb-run -a dotnet run --project DestinyLauncher.Linux -c Release --no-build -- --render-preview "artifacts/ci/linux-$page.png" --page "$page"
             test -s "artifacts/ci/linux-$page.png"
           done
@@ -105,4 +105,5 @@ jobs:
             artifacts/ci/linux-download*.png
             artifacts/ci/linux-sessions*.png
             artifacts/ci/linux-settings.png
+            artifacts/ci/linux-game-running-link.png
           if-no-files-found: error

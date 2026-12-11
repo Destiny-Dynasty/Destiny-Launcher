@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private IReadOnlyDictionary<PackEdition, PackCatalogEntry> _catalog = new Dictionary<PackEdition, PackCatalogEntry>();
     private HeroVideoPlayer? _video;
     private Window? _activeDialog;
+    private bool _gameRunning;
     private Bitmap? _smallEmblem;
     private int _newsIndex;
     private bool _settingsLoaded, _isBusy, _syncingRam, _checkingCatalog;
@@ -106,6 +107,7 @@ public sealed partial class MainWindow : Window
                 else if (App.ExportPage == "repair") _ = ShowRepairAsync();
                 else if (App.ExportPage == "update") _ = ShowUpdatePreviewAsync();
                 else if (App.ExportPage == "sessions") _ = PreviewSessionsAsync();
+                else if (App.ExportPage == "game-running-link") ShowGameLinkAlert();
                 else if (App.ExportPage == "download") PreviewLaunchDownload();
                 else if (App.ExportPage == "file-access") _ = ShowFileAccessFailureAsync(new ProfileConfigurationAccessException(
                     "/home/jugador/.minecraft/versions/DestinyDynasty/config/opciones-del-modpack.toml", new IOException("Archivo en uso.")));
@@ -139,6 +141,7 @@ public sealed partial class MainWindow : Window
     {
         _presence.Dispose();
         _uiLifetime.Cancel();
+        _gameLinkAlert?.Close();
         _headRequest?.Cancel(); _headRequest?.Dispose(); _headRequest = null;
         _newsTimer.Stop(); SettleNewsTransition();
         _video?.Dispose(); _video = null;
@@ -162,7 +165,7 @@ public sealed partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Visual target = WindowFrame;
         var size = new Size(Width, Height);
-        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" or "update" or "sessions" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
+        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" or "update" or "sessions" or "game-running-link" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
         if (App.ExportPage == "game-menu" && GameOptionsButton.ContextMenu is { } menu) { target = menu; size = menu.Bounds.Size; }
         using var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height)), new Vector(96, 96));
         bitmap.Render(target);
@@ -431,6 +434,7 @@ public sealed partial class MainWindow : Window
             SetStatus("Minecraft se está ejecutando", "");
             if (!session.Process.HasExited)
             {
+                _gameRunning = true;
                 attempt.GameStarted();
                 var rules = _presence.Rules(_launcher.Paths);
                 SetPresence(rules.Game);
@@ -453,6 +457,8 @@ public sealed partial class MainWindow : Window
         finally
         {
             presenceStop.Cancel();
+            _gameRunning = false;
+            _gameLinkAlert?.Close();
             sessions.Finish(attempt, result, recordedExit);
             _packCancellation = null;
             if (!_uiLifetime.IsCancellationRequested)

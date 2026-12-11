@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using DestinyLauncher.Models;
 using DestinyLauncher.Services;
 
@@ -9,16 +12,55 @@ public sealed partial class MainWindow
     private readonly DiscordPresence _presence = new();
     private LaunchDownloadInfo? _launchDownload;
     private LauncherSection? _pendingSection;
+    private Window? _gameLinkAlert;
 
     internal void OpenSection(LauncherSection section)
     {
         if (_uiLifetime.IsCancellationRequested) return;
+        if (_gameRunning)
+        {
+            _pendingSection = section;
+            ShowGameLinkAlert();
+            return;
+        }
         if (_isBusy || _activeDialog is not null) { _pendingSection = section; return; }
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         if (section == LauncherSection.Sessions) { _ = ShowSessionsAsync(); return; }
         ShowPage(section switch { LauncherSection.Installation => "installation", LauncherSection.Settings => "settings", _ => "home" });
+    }
+
+    private void ShowGameLinkAlert()
+    {
+        if (_gameLinkAlert is { } visible)
+        {
+            visible.Activate();
+            return;
+        }
+
+        var body = new StackPanel { Margin = new Thickness(26, 22, 26, 20) };
+        body.Children.Add(new TextBlock
+        {
+            Text = LauncherLinks.GameRunningMessage, FontSize = 14, Foreground = Brush("#B3AC9E"), TextWrapping = TextWrapping.Wrap
+        });
+        var dialog = CreateDialog(LauncherLinks.GameRunningTitle, body, 476, 204, LauncherLinks.WarningGlyph);
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.ShowInTaskbar = true;
+        dialog.Topmost = true;
+        var dismiss = DialogButton("Entendido", true);
+        dismiss.IsDefault = true;
+        dismiss.HorizontalAlignment = HorizontalAlignment.Right;
+        dismiss.Margin = new Thickness(0, 20, 0, 0);
+        dismiss.Click += (_, _) => dialog.Close();
+        body.Children.Add(dismiss);
+        dialog.Closed += (_, _) =>
+        {
+            _gameLinkAlert = null;
+            if (_activeDialog == dialog) _activeDialog = null;
+        };
+        _gameLinkAlert = dialog;
+        dialog.Show();
     }
 
     private void SetPresence(string? text = null)

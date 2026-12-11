@@ -13,17 +13,17 @@
     nav { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.4rem 0; }
     nav a, .target { display: inline-block; padding: .7rem 1rem; border: 1px solid #77603b; border-radius: .4rem; text-decoration: none; }
     .target { background: #e2c58b; color: #211a0e; font-weight: 650; }
-    .target[hidden] { display: none; }
+    nav a[hidden] { display: none; }
     a:focus-visible { outline: 2px solid #f2ebdd; outline-offset: 4px; }
   </style>
 </head>
 <body>
   <main>
     <h1>Abrir Destiny Launcher</h1>
-    <p>Elige una sección y permite que el navegador abra el launcher en tu equipo.</p>
-    <a id="target" class="target" hidden></a>
-    <nav aria-label="Secciones del launcher">
-      <a href="destiny-launcher://inicio">Inicio</a>
+    <p>Si el navegador pide permiso, confirma que quieres abrir Destiny Launcher.</p>
+    <a id="target" class="target" href="destiny-launcher://inicio">Abrir launcher</a>
+    <nav aria-label="Otras secciones del launcher">
+      <a href="destiny-launcher://inicio" hidden>Inicio</a>
       <a href="destiny-launcher://instalacion">Instalación</a>
       <a href="destiny-launcher://ajustes">Ajustes</a>
       <a href="destiny-launcher://sesiones">Tiempo de juego</a>
@@ -32,12 +32,14 @@
   </main>
   <script>
     const names = new Map([['inicio', 'Inicio'], ['instalacion', 'Instalación'], ['ajustes', 'Ajustes'], ['sesiones', 'Tiempo de juego']]);
-    const section = new URLSearchParams(location.search).get('seccion');
+    const query = new URLSearchParams(location.search);
+    const section = query.get('seccion') ?? 'inicio';
     if (names.has(section)) {
       const target = document.getElementById('target');
       target.href = 'destiny-launcher://' + section;
-      target.textContent = 'Abrir ' + names.get(section);
-      target.hidden = false;
+      if (section !== 'inicio') target.textContent = 'Abrir ' + names.get(section);
+      for (const link of document.querySelectorAll('nav a')) link.hidden = link.href === target.href;
+      if (query.get('abrir') === '1') location.href = target.href;
     }
   </script>
 </body>

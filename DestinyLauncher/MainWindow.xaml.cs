@@ -691,6 +691,7 @@ public partial class MainWindow : Window
         finally
         {
             _gameRunning = false;
+            _gameLinkAlert?.Close();
             _backgroundVideo.Update();
             if (!_closed)
             {
@@ -1079,6 +1080,7 @@ public partial class MainWindow : Window
     {
         _presence.Dispose();
         _closed = true;
+        _gameLinkAlert?.Close();
         _backgroundVideo.Dispose();
         _lifetime.Cancel();
         _optionalActivity.Cancel();

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using DestinyLauncher.Models;
 using DestinyLauncher.Services;
 
@@ -9,10 +10,17 @@ public partial class MainWindow
     private readonly DiscordPresence _presence = new();
     private LaunchDownloadInfo? _launchDownload;
     private LauncherSection? _pendingSection;
+    private Window? _gameLinkAlert;
 
     internal void OpenSection(LauncherSection section)
     {
         if (_closed) return;
+        if (_gameRunning)
+        {
+            _pendingSection = section;
+            ShowGameLinkAlert();
+            return;
+        }
         if (_busy || _updateDialogOpen) { _pendingSection = section; return; }
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -24,6 +32,36 @@ public partial class MainWindow
             case LauncherSection.Settings: ShowSettingsPage(); break;
             case LauncherSection.Sessions: ShowSessions(); break;
         }
+    }
+
+    private void ShowGameLinkAlert()
+    {
+        if (_gameLinkAlert is { } visible)
+        {
+            if (!_previewMode) visible.Activate();
+            return;
+        }
+
+        var dialog = new Window { Topmost = true };
+        var body = new StackPanel { Margin = new Thickness(26, 22, 26, 20) };
+        body.Children.Add(new TextBlock
+        {
+            Text = LauncherLinks.GameRunningMessage, FontSize = 14, Foreground = Brush("Muted"), TextWrapping = TextWrapping.Wrap
+        });
+        var dismiss = ProfileDialog.DialogButton("Entendido", true);
+        dismiss.IsDefault = true;
+        dismiss.HorizontalAlignment = HorizontalAlignment.Right;
+        dismiss.Margin = new Thickness(0, 20, 0, 0);
+        dismiss.Click += (_, _) => dialog.Close();
+        body.Children.Add(dismiss);
+        DialogChrome.Create(dialog, LauncherLinks.GameRunningTitle, body, 476, 204, LauncherLinks.WarningGlyph);
+        dialog.WindowStartupLocation = _previewMode ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen;
+        dialog.ShowActivated = dialog.ShowInTaskbar = !_previewMode;
+        if (_previewMode) dialog.Left = dialog.Top = -32000;
+        dialog.Closed += (_, _) => _gameLinkAlert = null;
+        _gameLinkAlert = dialog;
+        dialog.Show();
+        if (!_previewMode) System.Media.SystemSounds.Exclamation.Play();
     }
 
     internal void SetPresence(string? text = null)
