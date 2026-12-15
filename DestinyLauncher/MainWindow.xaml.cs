@@ -201,8 +201,8 @@ public partial class MainWindow : Window
 
         HomeContent.Margin = new Thickness(narrow ? 28 : 52, 0, narrow ? 24 : 36, shortView ? 8 : 22);
         LaunchPanel.Width = narrow ? 282 : 324;
-        HeroMark.Height = Math.Clamp((space - 265) * .62, 58, narrow ? 130 : 151);
-        HeroMark.Margin = new Thickness(0, 0, 0, shortView ? 14 : space < 480 ? 24 : 40);
+        HeroMark.Height = Math.Clamp((space - 240) * .78, 58, 224);
+        HeroMark.Margin = new Thickness(0, 0, 0, shortView ? 12 : space < 480 ? 16 : 24);
         Community.Visibility = space < 344 ? Visibility.Collapsed : Visibility.Visible;
         News.Width = compact ? 235 : narrow ? 258 : 298;
         News.Height = News.Width / 2.24 + 36;

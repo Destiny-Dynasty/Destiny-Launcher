@@ -368,7 +368,10 @@ internal static partial class Program
             "Fading outline reveals opaque window surfaces instead of the black HWND backing");
         AssertNativeCorners(preview);
         CaptureLogoComparison(preview);
-        Assert(Get<Image>(preview, "HeroMark").Source is DrawingImage, "The wordmark scales without relying on an installed font");
+        var mark = Get<Image>(preview, "HeroMark");
+        Assert(mark.Source is BitmapImage { PixelHeight: > 0 } logo
+            && logo.UriSource.OriginalString.EndsWith("/Combination-Mark-Destiny.png", StringComparison.Ordinal)
+            && mark.Stretch == Stretch.Uniform, "Home preserves the official emblem and lettering together without cropping");
 
         preview.SetAuditState("1.4.6", Check("1.4.7", true));
         Assert(Text(preview, "PrimaryLabel") == "ACTUALIZAR", "Changed pack offers update");

@@ -14,9 +14,8 @@
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="Themes/Wordmark.xaml"/>
-            </ResourceDictionary.MergedDictionaries>
+            <BitmapImage x:Key="OfficialBrand" UriSource="/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/Combination-Mark-Destiny.png"
+                         DecodePixelHeight="672" CacheOption="OnLoad"/>
             <BitmapImage x:Key="Kingdom" UriSource="/DestinyLauncher;component/Assets/Video/reino-poster.jpg" CacheOption="OnLoad"/>
             <BooleanToVisibilityConverter x:Key="ShowActiveDownloadStep"/>
             <!-- Decode a shared, small source first; Fant resampling then resolves the final DPI size.
@@ -153,7 +152,8 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <StackPanel x:Name="LaunchPanel" VerticalAlignment="Center" Width="324">
-                            <Image x:Name="HeroMark" Source="{StaticResource DynastyWordmark}" Stretch="Uniform" Margin="0,0,0,40" AutomationProperties.Name="Destiny Dynasty"/>
+                            <Image x:Name="HeroMark" Source="{StaticResource OfficialBrand}" Stretch="Uniform" HorizontalAlignment="Center"
+                                   RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Destiny Dynasty"/>
                             <Button x:Name="ManageInstallationButton" Click="Installation_Click" HorizontalContentAlignment="Stretch"
                                     Background="#CB10141A" Padding="10,9,17,9" BorderBrush="#6ADEC69C"
                                     ToolTip="Cambiar de edición o gestionar la instalación" AutomationProperties.Name="Administrar instalación">
