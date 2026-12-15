@@ -16,6 +16,9 @@ internal static partial class Program
         owner.OpenSection(LauncherSection.Settings);
         await Task.Delay(300);
         Assert(Get<ContentControl>(owner, "SettingsPageHost").IsVisible, "Settings deep link opens the settings page");
+        Descendants<RadioButton>(owner).Single(r =>
+            System.Windows.Automation.AutomationProperties.GetAutomationId(r) == "AccountsSection").IsChecked = true;
+        await Idle();
         var presenceToggle = Descendants<CheckBox>(owner).Single(toggle =>
             System.Windows.Automation.AutomationProperties.GetName(toggle) == "Discord Rich Presence");
         var presenceRow = (Grid)VisualTreeHelper.GetParent(presenceToggle);
@@ -43,6 +46,8 @@ internal static partial class Program
             sample.UpdateLayout();
             AssertDownloadMarkerCenters(sample, $"at {scale:P0} layout scaling");
         }
+        Assert(Get<TextBlock>(owner, "StagePercent") is { IsVisible: true, Text: "40 %" },
+            "Download percentage reflects only the measurable step");
         Capture(owner, "windows-download");
         Capture(owner, "windows-download-panel", 1.5, footer);
         Capture(owner, "windows-download-panel-125", 1.25, footer);

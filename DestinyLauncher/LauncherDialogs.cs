@@ -26,9 +26,9 @@ internal static class DialogChrome
         owner.UseLayoutRounding = true;
         var headerHeight = headingGlyph is null ? 48 : 51;
         WindowChrome.SetWindowChrome(owner, new WindowChrome { CaptionHeight = headerHeight, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
-        var frame = new Border { CornerRadius = new CornerRadius(14), Background = new LinearGradientBrush(Color.FromRgb(39, 36, 29), Color.FromRgb(17, 18, 16), 65), BorderBrush = (Brush)Application.Current.FindResource("GoldDim"), BorderThickness = new Thickness(1) };
+        var frame = new Border { CornerRadius = new CornerRadius(14), Background = new LinearGradientBrush(Color.FromRgb(30, 34, 44), Color.FromRgb(13, 16, 22), 65), BorderBrush = (Brush)Application.Current.FindResource("GoldDim"), BorderThickness = new Thickness(1) };
         var surface = new Grid();
-        var grain = new Border { Opacity = .075, IsHitTestVisible = false, Background = new ImageBrush(new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/obsidian-texture.png"))) { Stretch = Stretch.UniformToFill } };
+        var grain = new Border { Opacity = .04, IsHitTestVisible = false, Background = new ImageBrush(new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/obsidian-texture.png"))) { Stretch = Stretch.UniformToFill } };
         surface.Children.Add(grain);
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(headerHeight) });
@@ -174,23 +174,31 @@ public sealed class SettingsPage : UserControl
         _installationFolderName = LauncherPaths.InstallationFolderName(source.InstallDirectory);
         _originalBaseDirectory = LauncherPaths.InstallationBaseDirectory(source.InstallDirectory);
         TextBlock? validation = null;
-        var layout = new Grid { Margin = new Thickness(28, 24, 28, 20) };
+        var layout = new Grid { Margin = new Thickness(32, 22, 32, 22) };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var heading = new Grid { Margin = new Thickness(0, 0, 0, 20) };
         heading.ColumnDefinitions.Add(new ColumnDefinition());
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        heading.Children.Add(new TextBlock { Text = "Ajustes", FontFamily = new FontFamily("Georgia"), FontSize = 28 });
-        var accountOption = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        accountOption.Children.Add(new TextBlock { Text = "Multicuentas", Foreground = ProfileDialog.ResourceBrush("Muted"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        heading.Children.Add(new TextBlock { Text = "Ajustes", FontFamily = (FontFamily)Application.Current.FindResource("DisplayFont"), FontSize = 30 });
+        var edition = source.SelectedEdition switch
+        {
+            PackEdition.DestinyLite => source.DestinyLite,
+            PackEdition.DestinyStaff => source.DestinyStaff,
+            _ => source.Destiny
+        };
+        var currentPack = new TextBlock
+        {
+            Text = $"{edition.Name}   ·   Minecraft {source.MinecraftVersion}", Foreground = ProfileDialog.ResourceBrush("GoldBright"),
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold
+        };
+        Grid.SetColumn(currentPack, 1);
+        heading.Children.Add(currentPack);
         _multiAccount = new CheckBox { IsChecked = source.MultiAccountEnabled, Style = (Style)Application.Current.FindResource("AccountToggle") };
         AutomationProperties.SetName(_multiAccount, "Multicuentas"); AutomationProperties.SetAutomationId(_multiAccount, "MultiAccountToggle");
-        accountOption.Children.Add(_multiAccount);
-        Grid.SetColumn(accountOption, 1); heading.Children.Add(accountOption);
         layout.Children.Add(heading);
-        var content = new StackPanel();
-        var discord = Card(); discord.Margin = new Thickness(0, 0, 0, 14);
+        var discord = Card();
         var discordBody = new Grid();
         discordBody.ColumnDefinitions.Add(new ColumnDefinition()); discordBody.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var discordInfo = new StackPanel(); discordInfo.Children.Add(Title("Discord"));
@@ -203,11 +211,11 @@ public sealed class SettingsPage : UserControl
             try { if (manageDiscord is not null) await manageDiscord(); }
             finally { discordState.Text = discordStatus?.Invoke() ?? "Sin vincular"; discordButton.Content = discordLinked?.Invoke() == true ? "Desvincular" : "Vincular Discord"; discordButton.IsEnabled = true; }
         };
-        Grid.SetColumn(discordButton, 1); discordBody.Children.Add(discordButton); discord.Child = discordBody; content.Children.Add(discord);
+        Grid.SetColumn(discordButton, 1); discordBody.Children.Add(discordButton); discord.Child = discordBody;
         var installation = Card();
         var installBody = new StackPanel();
         installBody.Children.Add(Title("Carpeta de instalación"));
-        var pathRow = new Grid { Margin = new Thickness(0, 16, 0, 0) };
+        var pathRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
         pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -220,8 +228,9 @@ public sealed class SettingsPage : UserControl
         {
             Text = "\\" + _installationFolderName + (source.SelectedEdition == PackEdition.DestinyLite ? "-Lite" : source.SelectedEdition == PackEdition.DestinyStaff ? "-Staff" : ""),
             FontSize = 12, Foreground = ProfileDialog.ResourceBrush("Muted"), VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(10, 0, 0, 0)
+            MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(10, 0, 0, 0)
         };
+        folderName.ToolTip = folderName.Text;
         AutomationProperties.SetName(folderName, "Nombre fijo de la carpeta del juego");
         AutomationProperties.SetAutomationId(folderName, "FixedInstallationFolder");
         Grid.SetColumn(folderName, 1); pathRow.Children.Add(folderName);
@@ -234,9 +243,9 @@ public sealed class SettingsPage : UserControl
             if (picker.ShowDialog(Window.GetWindow(this)) == true) _installDirectory.Text = picker.FolderName;
         };
         Grid.SetColumn(browse, 2); pathRow.Children.Add(browse); installBody.Children.Add(pathRow);
-        installation.Child = installBody; content.Children.Add(installation);
-        var game = Card(); game.Margin = new Thickness(0, 14, 0, 0);
-        var gameBody = new StackPanel(); gameBody.Children.Add(Title("Juego"));
+        installation.Child = installBody;
+        var game = Card();
+        var gameBody = new StackPanel(); gameBody.Children.Add(Title("Pantalla y conexión"));
         var modes = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
         RadioButton Mode(string label, string id, bool selected)
         {
@@ -262,7 +271,8 @@ public sealed class SettingsPage : UserControl
         void UpdateResolution() { _gameWidth.IsEnabled = _gameHeight.IsEnabled = SelectedWindowMode == GameWindowMode.Windowed; }
         _windowed.Checked += (_, _) => UpdateResolution(); _maximized.Checked += (_, _) => UpdateResolution(); _fullscreen.Checked += (_, _) => UpdateResolution();
         UpdateResolution();
-        var joinRow = new Grid { Margin = new Thickness(0, 18, 0, 0) };
+        gameBody.Children.Add(new Border { Background = ProfileDialog.ResourceBrush("Line"), Height = 1, Margin = new Thickness(0, 14, 0, 0) });
+        var joinRow = new Grid { Margin = new Thickness(0, 12, 0, 0) };
         joinRow.ColumnDefinitions.Add(new ColumnDefinition()); joinRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         joinRow.Children.Add(new TextBlock { Text = "Entrar automáticamente al servidor", VerticalAlignment = VerticalAlignment.Center });
         _autoJoin = new CheckBox { IsChecked = source.AutoJoinServer, Style = (Style)Application.Current.FindResource("AccountToggle") };
@@ -278,30 +288,30 @@ public sealed class SettingsPage : UserControl
         _discordPresence = new CheckBox { IsChecked = source.DiscordRichPresence, Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(_discordPresence, "Discord Rich Presence");
         Grid.SetColumn(_discordPresence, 1); presenceRow.Children.Add(_discordPresence);
-        var presenceCard = Card(); presenceCard.Margin = new Thickness(0, 0, 0, 14);
+        var presenceCard = Card();
         presenceCard.Padding = new Thickness(20, 17, 20, 17);
         presenceCard.Child = presenceRow;
-        content.Children.Insert(content.Children.IndexOf(discord) + 1, presenceCard);
         // The world map, per edition (default: on in Destiny and Staff, off in Lite).
         var mapRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         mapRow.ColumnDefinitions.Add(new ColumnDefinition()); mapRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var mapText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         mapText.Children.Add(new TextBlock { Text = "Descargar el mapa del mundo" });
         var usedBytes = mapBytes?.Invoke() ?? 0;
-        mapText.Children.Add(Help("Unos 0,5-0,8 GB por mundo" + (usedBytes > 0 ? $" · ahora ocupa {usedBytes / 1_048_576d:0} MB" : "")
+        mapText.Children.Add(Help("Entre 0,5 y 0,8 GB por mundo" + (usedBytes > 0 ? $" · ahora ocupa {usedBytes / 1_048_576d:0} MB" : "")
             + ". Sin él, el juego lo genera poco a poco.", new Thickness(0, 3, 12, 0)));
         mapRow.Children.Add(mapText);
         _downloadMap = new CheckBox { IsChecked = source.DownloadsMap(source.SelectedEdition), Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(_downloadMap, "Descargar el mapa del mundo"); AutomationProperties.SetAutomationId(_downloadMap, "DownloadMapToggle");
         Grid.SetColumn(_downloadMap, 1); mapRow.Children.Add(_downloadMap); gameBody.Children.Add(mapRow);
-        game.Child = gameBody; content.Children.Add(game);
-        var memory = Card(); memory.Margin = new Thickness(0, 14, 0, 0);
+        game.Child = gameBody;
+        var memory = Card();
         var memoryBody = new StackPanel(); memoryBody.Children.Add(Title("Memoria del juego"));
         var ramRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         ramRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ramRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var memoryPolicy = MemoryPolicy.System;
         var maximumRam = Math.Max(1, memoryPolicy.MaximumGb);
+        memoryBody.Children.Add(Help($"Puedes asignar entre 1 y {maximumRam} GB de RAM en este equipo.", new Thickness(0, 6, 0, 0)));
         _ramSlider = new Slider { Style = (Style)Application.Current.FindResource("RamSlider"), Minimum = 1, Maximum = maximumRam, SmallChange = 1, LargeChange = 2, TickFrequency = 1, IsSnapToTickEnabled = true, Value = memoryPolicy.Normalize(source.RamGb), Margin = new Thickness(0, 0, 24, 0), VerticalAlignment = VerticalAlignment.Top };
         _ramSlider.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(Slider.Value)) { Source = _ramSlider, StringFormat = "{0:0} GB" });
         AutomationProperties.SetName(_ramSlider, "Memoria del juego en GB");
@@ -329,8 +339,8 @@ public sealed class SettingsPage : UserControl
         valueContents.Children.Add(new TextBlock { Text = "GB", Foreground = ProfileDialog.ResourceBrush("Muted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
         valueBadge.Child = valueContents;
         Grid.SetColumn(valueBadge, 1); ramRow.Children.Add(valueBadge);
-        memoryBody.Children.Add(ramRow); memory.Child = memoryBody; content.Children.Add(memory);
-        var java = Card(); java.Margin = new Thickness(0, 14, 0, 0);
+        memoryBody.Children.Add(ramRow); memory.Child = memoryBody;
+        var java = Card();
         var javaBody = new StackPanel();
         var javaHeading = new Grid();
         javaHeading.ColumnDefinitions.Add(new ColumnDefinition());
@@ -350,10 +360,68 @@ public sealed class SettingsPage : UserControl
         AutomationProperties.SetAutomationId(_javaArguments, "JavaArgumentsInput");
         _javaArguments.TextChanged += (_, _) => { _javaArguments.BorderBrush = ProfileDialog.ResourceBrush("Line"); if (validation is not null) validation.Visibility = Visibility.Collapsed; };
         resetJava.Click += (_, _) => _javaArguments.Text = LauncherConfig.DefaultJavaArguments;
-        javaBody.Children.Add(_javaArguments); java.Child = javaBody; content.Children.Add(java);
-        var scroller = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Padding = new Thickness(0, 0, 7, 0) };
-        Grid.SetRow(scroller, 1); layout.Children.Add(scroller);
-        var footer = new Grid { Margin = new Thickness(0, 16, 7, 0) };
+        javaBody.Children.Add(_javaArguments); java.Child = javaBody;
+        var groupList = new StackPanel { Margin = new Thickness(0, 0, 22, 0) };
+        var sections = new Grid();
+        var scroller = new ScrollViewer
+        {
+            Content = sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
+        };
+        var workspace = new Grid();
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(206) });
+        workspace.ColumnDefinitions.Add(new ColumnDefinition());
+        workspace.Children.Add(groupList);
+        Grid.SetColumn(scroller, 1);
+        workspace.Children.Add(scroller);
+        Grid.SetRow(workspace, 1);
+        layout.Children.Add(workspace);
+
+        // Keep all editors alive while moving between sections, including uncommitted edits.
+        RadioButton AddSection(string id, string title, string icon, params Border[] cards)
+        {
+            var section = new StackPanel { Visibility = Visibility.Collapsed };
+            foreach (var card in cards)
+            {
+                card.Margin = new Thickness(0, section.Children.Count == 0 ? 0 : 12, 0, 0);
+                section.Children.Add(card);
+            }
+            sections.Children.Add(section);
+            var option = new RadioButton
+            {
+                GroupName = "SettingsSection", Content = title, Tag = Geometry.Parse(icon),
+                Style = (Style)Application.Current.FindResource("SettingsSection")
+            };
+            AutomationProperties.SetAutomationId(option, id);
+            AutomationProperties.SetName(option, title);
+            option.Checked += (_, _) =>
+            {
+                foreach (UIElement other in sections.Children)
+                    other.Visibility = other == section ? Visibility.Visible : Visibility.Collapsed;
+                scroller.ScrollToTop();
+            };
+            groupList.Children.Add(option);
+            return option;
+        }
+        var gameplay = AddSection("GameSection", "Juego",
+            "M2 3 H22 V17 H2 Z M12 17 V21 M7 21 H17", game, installation);
+        var performance = AddSection("PerformanceSection", "Rendimiento",
+            "M5 5 H19 V19 H5 Z M9 9 H15 V15 H9 Z M9 2 V5 M15 2 V5 M9 19 V22 M15 19 V22 M2 9 H5 M2 15 H5 M19 9 H22 M19 15 H22", memory, java);
+        var account = Card();
+        var accountRow = new Grid();
+        accountRow.ColumnDefinitions.Add(new ColumnDefinition());
+        accountRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var accountInfo = new StackPanel();
+        accountInfo.Children.Add(Title("Multicuentas"));
+        accountInfo.Children.Add(Help("Cambia de jugador desde el perfil de la barra superior.", new Thickness(0, 6, 12, 0)));
+        accountRow.Children.Add(accountInfo);
+        Grid.SetColumn(_multiAccount, 1);
+        accountRow.Children.Add(_multiAccount);
+        account.Child = accountRow;
+        AddSection("AccountsSection", "Cuentas y Discord",
+            "M13 7 A4 4 0 1 1 5 7 A4 4 0 1 1 13 7 M1 21 V19 Q1 14 9 14 Q17 14 17 19 V21 M17 4 A4 4 0 0 1 17 11 M19 15 Q23 16 23 21", account, discord, presenceCard);
+        gameplay.IsChecked = true;
+        var footer = new Grid { Margin = new Thickness(0, 16, 0, 0) };
         footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         validation = Help("", new Thickness(0, 0, 0, 10)); validation.Foreground = ProfileDialog.ResourceBrush("Error"); validation.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(validation, AutomationLiveSetting.Polite); footer.Children.Add(validation);
@@ -362,7 +430,19 @@ public sealed class SettingsPage : UserControl
         var save = ProfileDialog.DialogButton("Guardar ajustes", true); actions.Children.Add(save);
         save.Click += async (_, _) =>
         {
-            void Error(string message, TextBox input) { validation.Text = message; validation.Visibility = Visibility.Visible; input.BorderBrush = ProfileDialog.ResourceBrush("Error"); input.Focus(); input.SelectAll(); }
+            void Error(string message, TextBox input)
+            {
+                var target = input == _ramValue || input == _javaArguments ? performance : gameplay;
+                target.IsChecked = true;
+                validation.Text = message;
+                validation.Visibility = Visibility.Visible;
+                input.BorderBrush = ProfileDialog.ResourceBrush("Error");
+                // Resolve the new section and viewport before scrolling to the invalid field.
+                layout.UpdateLayout();
+                input.BringIntoView();
+                input.Focus();
+                input.SelectAll();
+            }
             string path;
             try
             {
@@ -393,8 +473,15 @@ public sealed class SettingsPage : UserControl
             finally { save.IsEnabled = true; }
         };
         Grid.SetRow(actions, 1); footer.Children.Add(actions); Grid.SetRow(footer, 2); layout.Children.Add(footer); Content = layout;
+        SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Height < 490;
+            layout.Margin = compact ? new Thickness(24, 12, 24, 14) : new Thickness(32, 22, 32, 22);
+            heading.Margin = new Thickness(0, 0, 0, compact ? 12 : 20);
+            footer.Margin = new Thickness(0, compact ? 10 : 16, 0, 0);
+        };
     }
     private static TextBlock Title(string text) => new() { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold };
     private static TextBlock Help(string text, Thickness margin) => new() { Text = text, FontSize = 12, Foreground = ProfileDialog.ResourceBrush("Muted"), TextWrapping = TextWrapping.Wrap, Margin = margin };
-    private static Border Card() => new() { Background = ProfileDialog.ResourceBrush("Panel"), BorderBrush = ProfileDialog.ResourceBrush("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(20, 17, 20, 18) };
+    private static Border Card() => new() { Background = ProfileDialog.ResourceBrush("Panel"), BorderBrush = ProfileDialog.ResourceBrush("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(7), Padding = new Thickness(20, 15, 20, 15) };
 }

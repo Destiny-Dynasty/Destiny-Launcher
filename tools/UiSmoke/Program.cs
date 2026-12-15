@@ -243,7 +243,7 @@ internal static partial class Program
     {
         foreach (var (foreground, background) in new[] { ("Ink", "Canvas"), ("Muted", "Canvas"), ("Muted", "Panel"), ("GoldBright", "Panel"), ("Error", "Panel"), ("Success", "Panel") })
             Assert(Contrast(((SolidColorBrush)Application.Current.FindResource(foreground)).Color, ((SolidColorBrush)Application.Current.FindResource(background)).Color) >= 4.5, $"Readable contrast: {foreground} on {background}");
-        Assert(Contrast(Color.FromRgb(0x21, 0x1A, 0x0E), Color.FromRgb(0xB8, 0x92, 0x50)) >= 4.5, "Primary button text meets readable contrast");
+
         var fixedShell = new MainWindow(dataRoot: Path.Combine(_output, "fixed-window-data", Guid.NewGuid().ToString("N")))
             { ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
         var fixedHandle = new WindowInteropHelper(fixedShell).EnsureHandle();
@@ -267,6 +267,10 @@ internal static partial class Program
         preview.Width = 1000; preview.Height = 620;
         await Idle();
         preview.SetAuditState("", playerName: "");
+        var play = Get<Button>(preview, "PrimaryButton");
+        var ink = ((SolidColorBrush)play.Foreground).Color;
+        Assert(((LinearGradientBrush)play.Background).GradientStops.All(stop => Contrast(ink, stop.Color) >= 4.5),
+            "Primary button text has readable contrast across the actual gold gradient");
         var openedLinks = new List<Uri>();
         preview.OpenExternalLink = openedLinks.Add;
         foreach (var (name, address) in new[] { ("WebsiteLink", "https://destinydynasty.site/"), ("DiscordLink", "https://dsc.gg/destiny-dynasty-mc"), ("YouTubeLink", "https://www.youtube.com/@destiny_dynasty"), ("XLink", "https://x.com/DestinyDynasty_"), ("TatnikHostLink", "https://tatnikhost.net/l/crC7CrzY") })
@@ -364,13 +368,17 @@ internal static partial class Program
             "Fading outline reveals opaque window surfaces instead of the black HWND backing");
         AssertNativeCorners(preview);
         CaptureLogoComparison(preview);
+        Assert(Get<Image>(preview, "HeroMark").Source is DrawingImage, "The wordmark scales without relying on an installed font");
 
         preview.SetAuditState("1.4.6", Check("1.4.7", true));
         Assert(Text(preview, "PrimaryLabel") == "ACTUALIZAR", "Changed pack offers update");
         Assert(Text(preview, "PackStateText") == "Actualización disponible", "Update state is explicit");
+        Assert(Text(preview, "VersionSummary").Contains("1.4.6 → 1.4.7"), "Home compares both versions when an update is pending");
         Capture(preview, "home-update");
         preview.SetAuditState("1.4.7", Check("1.4.7", false));
         Assert(Text(preview, "PrimaryLabel") == "JUGAR", "Current pack offers play");
+        Assert(Text(preview, "VersionSummary").Split("1.4.7").Length == 2,
+            "Home shows the installed version only once when current");
         Capture(preview, "home-ready");
         Get<Button>(preview, "PrimaryButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(Get<Grid>(preview, "HomeView").IsVisible && !Get<Grid>(preview, "InstallationView").IsVisible, "Play with an installed pack does not reopen variant selection");
@@ -381,9 +389,13 @@ internal static partial class Program
         Assert(Text(preview, "PrimaryLabel") == "JUGAR", "Local installation remains launchable during a connection failure");
         Assert(!MainWindow.AllowsLocalFallback(new HttpRequestException("", null, System.Net.HttpStatusCode.NotFound)), "404 errors keep the backend recovery policy");
         Assert(LauncherPresentation.Describe("1.4.7", null, false, "Manifest unavailable", false, false).Action == "REINTENTAR", "Unsupported local fallback offers retry instead of play");
+        Assert(Get<Button>(preview, "RetryCheckButton").IsVisible, "Offline play keeps a separate check action");
         Capture(preview, "home-offline");
         preview.SetAuditState("", error: "El modpack no está disponible en el servidor. Vuelve a comprobarlo más tarde.");
         Assert(Text(preview, "PrimaryLabel") == "REINTENTAR", "Missing manifest without installation offers recovery");
+        Assert(!Get<Button>(preview, "RetryCheckButton").IsVisible, "No duplicate retry action when the primary button retries the check");
+        Get<Button>(preview, "PrimaryButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert(Get<Grid>(preview, "HomeView").IsVisible, "Retrying a manifest failure stays on the current page");
         Capture(preview, "home-connection-error");
         preview.SetAuditState("", checking: true);
         Assert(!Get<Button>(preview, "PrimaryButton").IsEnabled, "Primary action waits for manifest check");
@@ -407,6 +419,8 @@ internal static partial class Program
             preview.SetAuditProgress(status, value);
             Assert(Text(preview, "PrimaryLabel") == label, $"Action matches {status}");
             Assert(!Get<Button>(preview, "PrimaryButton").IsEnabled && !Get<RadioButton>(preview, "LiteButton").IsEnabled && !Get<Button>(preview, "ProfileButton").IsEnabled && !Get<Button>(preview, "SettingsNav").IsEnabled && !Get<Button>(preview, "InstallationNav").IsEnabled && !Get<Button>(preview, "InstallPrimaryButton").IsEnabled, "Busy operation locks conflicting actions");
+            Assert(!Get<Button>(preview, "HistoryButton").IsEnabled && !Get<Grid>(preview, "InstallSummary").IsVisible,
+                "Busy state suspends the history shortcut and hides stale installation status");
             Capture(preview, name);
             preview.EndAuditProgress();
         }
@@ -432,12 +446,15 @@ internal static partial class Program
             Assert(primaryBounds.Top >= 40 && primaryBounds.Bottom < noticeTop, $"Primary action is fully visible at {width}x{height}");
             HorizontalBounds(preview, Get<Button>(preview, "ProfileButton"), $"Long profile at {width}x{height}");
             HorizontalBounds(preview, news, $"News carousel fits at {width}x{height}");
+            var close = Descendants<Button>(preview).Single(control =>
+                System.Windows.Automation.AutomationProperties.GetName(control) == "Cerrar");
+            HorizontalBounds(preview, close, $"The close control remains in the title bar at {width}x{height}");
             var newsBounds = news.TransformToAncestor(preview).TransformBounds(new Rect(news.RenderSize));
             var logoBounds = Get<Image>(preview, "HeroMark").TransformToAncestor(preview).TransformBounds(new Rect(Get<Image>(preview, "HeroMark").RenderSize));
             var profileBounds = Get<StackPanel>(preview, "ProfilePanel").TransformToAncestor(preview).TransformBounds(new Rect(Get<StackPanel>(preview, "ProfilePanel").RenderSize));
-            Assert(newsBounds.Top >= logoBounds.Bottom && newsBounds.Right <= profileBounds.Left,
+            Assert(!newsBounds.IntersectsWith(logoBounds) && newsBounds.Top >= profileBounds.Bottom && newsBounds.Left > primaryBounds.Right,
                 $"News, logo and profile do not overlap at {width}x{height}");
-            Assert(Get<ScrollViewer>(preview, "HomeScroll").ExtentWidth <= Get<ScrollViewer>(preview, "HomeScroll").ViewportWidth + 1, $"No horizontal scroll at {width}x{height}");
+            Assert(logoBounds.Top >= profileBounds.Bottom && logoBounds.Bottom < primaryBounds.Top, $"Wordmark fits between navigation and launch at {width}x{height}");
             Capture(preview, $"layout-{width}x{height}");
         }
         preview.Width = 1000; preview.Height = 620; await Idle();
@@ -463,6 +480,15 @@ internal static partial class Program
         Assert(!news.IsPlaying, "Hidden Home page stops carousel playback");
         Capture(preview, "settings");
         var settings = (SettingsPage)Get<ContentControl>(preview, "SettingsPageHost").Content;
+        RadioButton Section(string id) => Descendants<RadioButton>(settings).Single(r =>
+            System.Windows.Automation.AutomationProperties.GetAutomationId(r) == id);
+        Assert(Section("GameSection").IsChecked == true, "Settings opens on gameplay");
+        Section("AccountsSection").IsChecked = true;
+        await Idle();
+        Capture(preview, "settings-accounts");
+        Section("PerformanceSection").IsChecked = true;
+        await Idle();
+        Capture(preview, "settings-performance");
         var fields = Descendants<TextBox>(settings).ToArray();
         var pathInput = fields.Single(x => System.Windows.Automation.AutomationProperties.GetAutomationId(x) == "InstallDirectoryInput");
         var ramInput = fields.Single(x => System.Windows.Automation.AutomationProperties.GetAutomationId(x) == "RamInput");
@@ -470,10 +496,14 @@ internal static partial class Program
         var save = Descendants<Button>(settings).Single(b => Equals(b.Content, "Guardar ajustes"));
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(Descendants<TextBlock>(settings).Any(t => t.Text.Contains("Elige una ruta completa") && t.IsVisible), "Invalid install path has an inline message");
+        await Idle();
+        Assert(pathInput.IsVisible && !ramInput.IsVisible, "Invalid path selects the gameplay section");
         Capture(preview, "settings-path-validation");
         pathInput.Text = LauncherPaths.InstallationBaseDirectory(preview.DataPaths.Instances);
         ramInput.Text = "0"; save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(Descendants<TextBlock>(settings).Any(t => t.Text.Contains("RAM válida") && t.IsVisible), "Invalid memory has an inline message");
+        await Idle();
+        Assert(ramInput.IsVisible && !pathInput.IsVisible, "Invalid RAM selects the performance section");
         Capture(preview, "settings-memory-validation");
         var safeRam = Math.Min(12, MemoryPolicy.System.MaximumGb);
         if (safeRam == MemoryPolicy.System.DefaultGb) safeRam = Math.Max(1, safeRam - 1);
@@ -512,6 +542,7 @@ internal static partial class Program
                 Capture(preview, "home-remote-skin");
             }
         }
+        Get<Button>(preview, "HomeNav").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         preview.Width = 680; preview.Height = 480; await Idle();
         var settingsBounds = Get<Button>(preview, "SettingsNav").TransformToAncestor(preview).TransformBounds(new Rect(Get<Button>(preview, "SettingsNav").RenderSize));
         var socialBounds = Get<StackPanel>(preview, "SocialLinks").TransformToAncestor(preview).TransformBounds(new Rect(Get<StackPanel>(preview, "SocialLinks").RenderSize));
@@ -638,7 +669,7 @@ internal static partial class Program
         Layout();
         Assert(!window.IsVisible && PresentationSource.FromVisual(root) is null, "Headless checks create no visible window or presentation source");
         Assert(window.FindName("ActionHint") is null, "Primary button has no redundant hint");
-        Assert(Get<TextBlock>(window, "LauncherVersionText").Opacity == .55, "Sidebar version has subdued opacity");
+        Assert(Get<TextBlock>(window, "LauncherVersionText").Opacity == .7, "Launcher version has subdued opacity");
         foreach (var name in new[] { "HomeNav", "InstallationNav", "SettingsNav" })
         {
             var path = Descendants<System.Windows.Shapes.Path>(Get<Button>(window, name)).Single();
@@ -680,6 +711,8 @@ internal static partial class Program
         Get<Button>(window, "HomeNav").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         PackEdition? shortcutEdition = null; window.CreateDesktopShortcut = edition => { shortcutEdition = edition; return "fixture.lnk"; };
         gameItems[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Assert(Get<TextBlock>(window, "Confirmation").Visibility == Visibility.Visible
+            && Text(window, "Confirmation") == "Acceso directo creado", "Shortcut creation gives immediate feedback on Home");
         Assert(shortcutEdition == PackEdition.Destiny, "Shortcut action selects the current pack without creating a desktop file during UI tests");
         var screenshotFolders = new List<string>(); window.OpenDirectory = screenshotFolders.Add;
         gameItems[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -750,6 +783,8 @@ internal static partial class Program
             "Only the installation parent is editable; the existing final folder is fixed");
         Assert(javaInput.Text == LauncherConfig.DefaultJavaArguments, "Java arguments start with the launcher defaults");
         Assert(!Descendants<TextBlock>(settings).Any(t => t.Text.Contains("carpeta hermana") || t.Text.Contains("Prepara el launcher") || t.Text.Contains("Deja memoria libre")), "Settings keep labels and validation without filler paragraphs");
+        Descendants<RadioButton>(settings).Single(r => System.Windows.Automation.AutomationProperties.GetAutomationId(r) == "PerformanceSection").IsChecked = true;
+        Layout();
         var slider = Descendants<Slider>(settings).Single();
         var ram = Descendants<TextBox>(settings).Single(t => System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "RamInput");
         Assert(slider.Minimum == 1 && slider.Maximum == MemoryPolicy.System.MaximumGb && slider.SmallChange == 1 && slider.LargeChange == 2, "RAM slider retains one-GB precision and two-GB major steps");
@@ -811,13 +846,28 @@ internal static partial class Program
         Layout(); CaptureContent("settings");
         foreach (var (width, height) in new[] { (820d, 560d), (760d, 500d), (680d, 480d) })
         {
-            Layout(width, height);
-            foreach (var control in Descendants<Button>(settings))
+            // A detached tree has no IsVisible flag. Layout each section before measuring
+            // its controls, since WPF retains the previous bounds of collapsed children.
+            foreach (var section in Descendants<RadioButton>(settings).Where(r => r.GroupName == "SettingsSection").ToArray())
             {
-                var bounds = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
-                Assert(bounds.Left >= 0 && bounds.Right <= width, $"Settings button fits headless layout {width}x{height}");
+                section.IsChecked = true;
+                Layout(width, height);
+                foreach (var control in Descendants<ButtonBase>(settings))
+                {
+                    if (!IsDisplayed(control)) continue;
+                    var bounds = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
+                    Assert(bounds.Left >= 0 && bounds.Right <= width && bounds.Width > 0,
+                        $"Settings control fits {section.Content} at {width}x{height} ({control.Content}, {bounds})");
+                }
+                var id = System.Windows.Automation.AutomationProperties.GetAutomationId(section);
+                CaptureContent(id == "GameSection" ? $"settings-{width}x{height}" : $"settings-{id}-{width}x{height}");
             }
-            CaptureContent($"settings-{width}x{height}");
+        }
+        static bool IsDisplayed(DependencyObject control)
+        {
+            for (var current = control; current is not null; current = VisualTreeHelper.GetParent(current))
+                if (current is UIElement { Visibility: not Visibility.Visible }) return false;
+            return true;
         }
         Assert(!window.IsVisible && PresentationSource.FromVisual(root) is null, "Headless checks finish without opening or activating any window");
         var liteSettings = new SettingsPage(new LauncherConfig { InstallDirectory = window.DataPaths.Instances, SelectedEdition = PackEdition.DestinyLite });
@@ -1253,7 +1303,7 @@ internal static partial class Program
         var board = new Grid { Width = 720, Height = 150, Background = new SolidColorBrush(Color.FromRgb(18, 19, 16)) };
         var original = new BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/destiny-emblem.png"));
         var optimized = Get<Image>(window, "TitleEmblem").Source;
-        var variants = new[] { ("Antes · 22 px", 22d, (ImageSource)original, BitmapScalingMode.LowQuality), ("Alta calidad · 22 px", 22d, optimized, BitmapScalingMode.HighQuality), ("Título · 28 px", 28d, optimized, BitmapScalingMode.HighQuality), ("Sidebar · 40 px", 40d, optimized, BitmapScalingMode.HighQuality) };
+        var variants = new[] { ("Antes · 22 px", 22d, (ImageSource)original, BitmapScalingMode.LowQuality), ("Alta calidad · 22 px", 22d, optimized, BitmapScalingMode.HighQuality), ("Título anterior · 28 px", 28d, optimized, BitmapScalingMode.HighQuality), ("Cabecera · 43 px", 43d, optimized, BitmapScalingMode.HighQuality) };
         for (var i = 0; i < variants.Length; i++)
         {
             board.ColumnDefinitions.Add(new ColumnDefinition());

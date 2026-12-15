@@ -35,9 +35,11 @@ public partial class MainWindow : Window
     private string? _manifestError;
     private bool _localFallbackAllowed = true;
     private bool _checkingManifest;
+    private bool _retryManifest;
     private bool _busy;
     private bool _operationFailed;
     private int _manifestRefreshGeneration;
+    private readonly System.Windows.Threading.DispatcherTimer _confirmationTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private bool _closed;
     private bool _initialLoadStarted;
     private bool _gameRunning;
@@ -86,6 +88,7 @@ public partial class MainWindow : Window
         if (!previewMode && installation is { Experimental: false } && dataRoot?.Equals(installation.DataRoot, StringComparison.OrdinalIgnoreCase) != false)
             _launcherUpdates = new LauncherUpdateService(_paths);
         InitializeComponent();
+        _confirmationTimer.Tick += (_, _) => HideConfirmation();
         _backgroundVideo = new BackgroundVideoController(HeroVideo, this, _paths,
             () => !_busy && !_gameRunning && !_closed,
             ex => _log.Error("Animated background unavailable; keeping the still image", ex), !previewMode);
@@ -93,7 +96,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => ApplyResponsiveLayout();
         WindowFrame.SizeChanged += (_, _) => { UpdateFrameClip(); ApplyResponsiveLayout(); };
         StateChanged += (_, _) => UpdateWindowFrame();
-        Hero.SizeChanged += (_, _) => ApplyResponsiveLayout();
+        HomeView.SizeChanged += (_, _) => ApplyResponsiveLayout();
         InstallationContent.SizeChanged += (_, _) => UpdateEditionLayout();
         EditionGrid.SizeChanged += (_, _) => UpdateEditionLayout();
         News.SetSlides(NewsFeedService.BundledNews());
@@ -182,46 +185,42 @@ public partial class MainWindow : Window
     {
         if (Hero is null) return;
         var width = WindowFrame.ActualWidth > 0 ? WindowFrame.ActualWidth : ActualWidth > 0 ? ActualWidth : Width;
+        var height = WindowFrame.ActualHeight > 0 ? WindowFrame.ActualHeight : Height;
         var narrow = width < 860;
-        var stacked = width < 740;
-        SidebarColumn.Width = new GridLength(narrow ? 70 : 80);
-        var height = WindowFrame.ActualHeight > 0 ? WindowFrame.ActualHeight : ActualHeight > 0 ? ActualHeight : Height;
-        var compactHero = Hero.ActualHeight < 380;
-        HeroMark.Width = compactHero ? 190 : narrow ? 230 : 250;
-        HeroMark.Height = compactHero ? 106 : 178;
-        HeroMark.Margin = new Thickness(narrow ? 20 : 28, compactHero ? 8 : 22, 0, 0);
-        News.Width = narrow || compactHero ? 300 : 350;
-        News.Height = News.Width / 2.24;
-        News.Margin = new Thickness(narrow ? 20 : 28, 0, 0, 22);
-        LaunchPanel.Margin = new Thickness(narrow ? 20 : 28, 0, narrow ? 20 : 28, height < 560 ? 12 : 18);
-        ProfilePanel.Width = narrow ? 214 : 234;
-        ProfilePanel.Margin = new Thickness(0, 0, narrow ? 20 : 28, 22);
-        InstallationView.Margin = new Thickness(narrow ? 20 : 28, 24, narrow ? 20 : 28, 20);
+        var compact = width < 735;
+        var space = HomeView.ActualHeight > 0 ? HomeView.ActualHeight : height - 68;
+        var shortView = space < 420;
+
+        // The video and its still share a 16:9 crop. Keep the tree clear of the launch controls.
+        var sceneWidth = Math.Ceiling(Math.Max(width * 1.17, height * 16 / 9));
+        HeroPoster.Width = HeroVideo.Width = sceneWidth;
+        HeroPoster.Height = HeroVideo.Height = Math.Ceiling(sceneWidth * 9 / 16);
+        var navPadding = compact ? 7 : narrow ? 12 : 20;
+        HomeNav.Padding = InstallationNav.Padding = SettingsNav.Padding = new Thickness(navPadding, 0, navPadding, 0);
+        AccountCaption.MaxWidth = compact ? Math.Clamp(width - 612, 20, 92) : narrow ? 112 : 160;
+
+        HomeContent.Margin = new Thickness(narrow ? 28 : 52, 0, narrow ? 24 : 36, shortView ? 8 : 22);
+        LaunchPanel.Width = narrow ? 282 : 324;
+        HeroMark.Height = Math.Clamp((space - 265) * .62, 58, narrow ? 130 : 151);
+        HeroMark.Margin = new Thickness(0, 0, 0, shortView ? 14 : space < 480 ? 24 : 40);
+        Community.Visibility = space < 344 ? Visibility.Collapsed : Visibility.Visible;
+        News.Width = compact ? 235 : narrow ? 258 : 298;
+        News.Height = News.Width / 2.24 + 36;
+        InstallationView.Margin = new Thickness(narrow ? 24 : 38, height < 560 ? 14 : 24, narrow ? 24 : 38, height < 560 ? 16 : 24);
         UpdateEditionLayout();
-        LaunchLayout.ColumnDefinitions[1].Width = new GridLength(stacked ? 0 : narrow ? 264 : 290);
-        Grid.SetRow(ActionPanel, stacked ? 1 : 0);
-        Grid.SetColumn(ActionPanel, stacked ? 0 : 1);
-        ActionPanel.Margin = stacked ? new Thickness(0, 18, 0, 0) : new Thickness(0);
     }
 
     private void UpdateEditionLayout()
     {
         if (EditionGrid is null) return;
-        var width = WindowFrame.ActualWidth > 0 ? WindowFrame.ActualWidth : ActualWidth > 0 ? ActualWidth : Width;
         var staff = StaffButton.Visibility == Visibility.Visible;
-        var count = staff ? 3 : 2;
-        // The star row gives the artwork only the space left after the heading,
-        // details, actions and any status footer. Never impose a minimum height.
-        var cardHeight = EditionGrid.ActualHeight > 0 ? EditionGrid.ActualHeight : 300;
-        var available = InstallationContent.ActualWidth > 0 ? InstallationContent.ActualWidth
-            : Math.Max(0, width - SidebarColumn.Width.Value - InstallationView.Margin.Left - InstallationView.Margin.Right);
-        EditionGrid.Width = Math.Min(available, count * Math.Max(160, cardHeight * .82) + (count - 1) * 16);
         EditionGrid.ColumnDefinitions[3].Width = new GridLength(staff ? 16 : 0);
         EditionGrid.ColumnDefinitions[4].Width = staff ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        var cardWidth = (EditionGrid.Width - (count - 1) * 16) / count;
-        var titleSize = cardWidth < 180 ? 19 : cardWidth < 210 ? 21 : 26;
-        DestinyButton.Padding = LiteButton.Padding = StaffButton.Padding = new Thickness(cardWidth < 180 ? 14 : 20);
-        DestinyTitle.FontSize = LiteTitle.FontSize = StaffTitle.FontSize = titleSize;
+        var compact = EditionGrid.ActualHeight < 190 || (staff && EditionGrid.ActualWidth < 745);
+        DestinyCategory.Visibility = LiteCategory.Visibility = StaffCategory.Visibility =
+            EditionGrid.ActualHeight < 162 ? Visibility.Collapsed : Visibility.Visible;
+        DestinyButton.Padding = LiteButton.Padding = StaffButton.Padding = new Thickness(compact ? 14 : 24);
+        DestinyTitle.FontSize = LiteTitle.FontSize = StaffTitle.FontSize = compact ? 21 : 30;
     }
 
     private string Installed(PackDefinition pack) => _configService.InstalledVersion(pack.Slug);
@@ -255,6 +254,13 @@ public partial class MainWindow : Window
         RefreshGameMenu();
         RefreshPlayerHead();
         EditionText.Text = Pack.Name;
+        EditionArtwork.Background = _config.SelectedEdition switch
+        {
+            PackEdition.DestinyLite => LiteButton.Background,
+            PackEdition.DestinyStaff => StaffButton.Background,
+            _ => DestinyButton.Background
+        };
+        AutomationProperties.SetName(ManageInstallationButton, $"{Pack.Name} · Administrar instalación");
         VersionText.Text = $"Minecraft {_config.MinecraftVersion} · Fabric";
         DestinyButton.IsChecked = _config.SelectedEdition == PackEdition.Destiny;
         LiteButton.IsChecked = _config.SelectedEdition == PackEdition.DestinyLite;
@@ -264,8 +270,7 @@ public partial class MainWindow : Window
         StaffState.Text = EditionStatus(PackEdition.DestinyStaff, _config.DestinyStaff);
         DestinyState.Text = EditionStatus(PackEdition.Destiny, _config.Destiny);
         LiteState.Text = EditionStatus(PackEdition.DestinyLite, _config.DestinyLite);
-        DestinyState.Foreground = Brush(_config.SelectedEdition == PackEdition.Destiny ? "GoldBright" : "Muted");
-        LiteState.Foreground = Brush(_config.SelectedEdition == PackEdition.DestinyLite ? "GoldBright" : "Muted");
+
         var installed = Installed(Pack);
         InstallationPathText.Text = _paths.GameDirectory;
         InstallationPathText.ToolTip = InstallationPathText.Text;
@@ -277,17 +282,34 @@ public partial class MainWindow : Window
         PackLatestVersionText.Text = _checkingManifest ? "Consultando…" : _manifestCheck?.Manifest.Version ?? "No disponible";
         PackLatestVersionText.ToolTip = PackLatestVersionText.Text;
         PackStateText.Text = presentation.State;
-        PackStateText.Foreground = Brush(presentation.Tone);
+        PackIndicator.Fill = PackStateText.Foreground = Brush(presentation.Tone);
+        var latest = _manifestCheck?.Manifest.Version;
+        var versions = string.IsNullOrEmpty(installed) ? latest : installed;
+        if (!string.IsNullOrEmpty(installed) && latest is not null && latest != installed)
+            versions = $"{installed} → {latest}";
+        VersionSummary.Text = string.IsNullOrEmpty(versions) ? "" : $"  ·  {versions}";
+        VersionSummary.ToolTip = versions;
+
+        _retryManifest = !_operationFailed && _manifestError is not null
+            && (string.IsNullOrWhiteSpace(installed) || !_localFallbackAllowed);
         if (!_busy)
         {
             PrimaryLabel.Text = presentation.Action;
+            ActionArrow.Data = presentation.Action switch
+            {
+                "JUGAR" => PlayGlyph,
+                "REINTENTAR" => RetryGlyph,
+                _ => DownloadGlyph
+            };
+            ActionArrow.Visibility = _checkingManifest ? Visibility.Collapsed : Visibility.Visible;
             PrimaryButton.IsEnabled = !_checkingManifest;
             InstallPrimaryButton.IsEnabled = !_checkingManifest;
             AutomationProperties.SetName(PrimaryButton, $"{presentation.Action} {Pack.Name}");
             AutomationProperties.SetName(InstallPrimaryButton, $"{presentation.Action} {Pack.Name}");
             SetNotice(presentation.Status, presentation.Detail, presentation.Tone);
         }
-        RetryCheckButton.Visibility = !_busy && !_checkingManifest && _manifestError is not null ? Visibility.Visible : Visibility.Collapsed;
+        RetryCheckButton.Visibility = !_busy && !_checkingManifest && _manifestError is not null && !_retryManifest
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string EditionStatus(PackEdition edition, PackDefinition pack)
@@ -316,6 +338,7 @@ public partial class MainWindow : Window
             _config.SelectedEdition = previousEdition;
             DestinyButton.IsChecked = previousEdition == PackEdition.Destiny;
             LiteButton.IsChecked = previousEdition == PackEdition.DestinyLite;
+            StaffButton.IsChecked = previousEdition == PackEdition.DestinyStaff;
             return;
         }
         Refresh();
@@ -376,6 +399,12 @@ public partial class MainWindow : Window
             }
         }
     }
+
+    private static readonly Geometry PlayGlyph = Geometry.Parse("M1,0 L17,9 L1,18 Z");
+    private static readonly Geometry RetryGlyph = Geometry.Parse("M16 5 A8 8 0 1 0 18 12 H15 A5 5 0 1 1 13 7 L10 10 H19 V1 Z");
+    private static readonly Geometry DownloadGlyph = Geometry.Parse("M7 0 H11 V8 H16 L9 15 L2 8 H7 Z M0 16 H18 V19 H0 Z");
+
+    private void History_Click(object sender, RoutedEventArgs e) => ShowSessions();
 
     private void GameOptions_Click(object sender, RoutedEventArgs e)
     {
@@ -468,6 +497,11 @@ public partial class MainWindow : Window
     private async void Primary_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _checkingManifest) return;
+        if (_retryManifest)
+        {
+            await RefreshManifestAsync(manual: true);
+            return;
+        }
         if (_config.SelectedEdition == PackEdition.DestinyStaff && !await RefreshDiscordAsync()) return;
         if (string.IsNullOrEmpty(Installed(Pack)) && InstallationView.Visibility != Visibility.Visible)
         {
@@ -729,13 +763,15 @@ public partial class MainWindow : Window
 
     private void SetBusy(bool busy, string status)
     {
+        HideConfirmation();
         _busy = busy;
         News.SuspendPlayback(busy);
         _backgroundVideo.Update();
         if (busy) _operationFailed = false;
         PrimaryButton.IsEnabled = !busy;
         InstallPrimaryButton.IsEnabled = !busy;
-        DestinyButton.IsEnabled = LiteButton.IsEnabled = StaffButton.IsEnabled = ProfileButton.IsEnabled = SettingsNav.IsEnabled = InstallationNav.IsEnabled = ManageInstallationButton.IsEnabled = !busy;
+        DestinyButton.IsEnabled = LiteButton.IsEnabled = StaffButton.IsEnabled = ProfileButton.IsEnabled = HistoryButton.IsEnabled = SettingsNav.IsEnabled = InstallationNav.IsEnabled = ManageInstallationButton.IsEnabled = !busy;
+        InstallSummary.Visibility = busy ? Visibility.Hidden : Visibility.Visible;
         ActionArrow.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         RetryCheckButton.Visibility = Visibility.Collapsed;
         Progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
@@ -786,8 +822,28 @@ public partial class MainWindow : Window
     }
 
     private Brush Brush(string key) => (Brush)FindResource(key);
+    private void HideConfirmation()
+    {
+        _confirmationTimer.Stop();
+        if (Confirmation.Visibility != Visibility.Visible) return;
+        Confirmation.Visibility = Visibility.Collapsed;
+        InstallSummary.Visibility = Visibility.Visible;
+    }
+
     private void SetNotice(string title, string detail, string tone, bool animate = false)
     {
+        HideConfirmation();
+        if (!_busy && !_checkingManifest && HomeView.Visibility == Visibility.Visible
+            && (tone is "Success" or "Gold") && !string.IsNullOrEmpty(title))
+        {
+            // Reuse the status line so feedback never moves the play button.
+            Confirmation.Text = title;
+            Confirmation.ToolTip = string.IsNullOrEmpty(detail) ? title : detail;
+            Confirmation.Foreground = Brush(tone);
+            InstallSummary.Visibility = Visibility.Collapsed;
+            Confirmation.Visibility = Visibility.Visible;
+            _confirmationTimer.Start();
+        }
         StatusText.Text = title;
         StatusDetail.Text = detail;
         StatusDetail.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
@@ -1004,6 +1060,9 @@ public partial class MainWindow : Window
     }
     private void SetNavigationState(string page)
     {
+        HideConfirmation();
+        Hero.Visibility = HomeView.Visibility;
+        SecondaryBackdrop.Visibility = page == "home" ? Visibility.Collapsed : Visibility.Visible;
         foreach (var (button, name) in new[] { (HomeNav, "home"), (InstallationNav, "installation"), (SettingsNav, "settings") })
         {
             button.Tag = page == name ? "Selected" : "";
@@ -1078,6 +1137,7 @@ public partial class MainWindow : Window
     }
     protected override void OnClosed(EventArgs e)
     {
+        _confirmationTimer.Stop();
         _presence.Dispose();
         _closed = true;
         _gameLinkAlert?.Close();

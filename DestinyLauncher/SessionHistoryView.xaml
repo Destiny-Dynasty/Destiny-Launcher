@@ -15,18 +15,18 @@
       <GradientStop Color="#3F8A734B" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="SessionCard" StartPoint="0,0" EndPoint="1,1">
-      <GradientStop Color="#C32B2D20" Offset="0"/>
-      <GradientStop Color="#AA131611" Offset="1"/>
+      <GradientStop Color="#E0303036" Offset="0"/>
+      <GradientStop Color="#CC191D25" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="SessionRow" StartPoint="0,0" EndPoint="1,1">
-      <GradientStop Color="#A625271F" Offset="0"/>
-      <GradientStop Color="#89171A14" Offset="1"/>
+      <GradientStop Color="#EF20252F" Offset="0"/>
+      <GradientStop Color="#DF171C24" Offset="1"/>
     </LinearGradientBrush>
   </UserControl.Resources>
 
   <Grid Margin="29,12,29,19">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TextBlock Text="{Binding Player}" FontFamily="Georgia" FontSize="17" FontStyle="Italic"
+    <TextBlock Text="{Binding Player}" FontWeight="SemiBold" FontSize="14"
                Foreground="#EBDFCA" TextTrimming="CharacterEllipsis" Margin="4,0,0,8"/>
 
     <Border Grid.Row="1" Height="108" CornerRadius="10" BorderThickness="1" BorderBrush="#75684F" Background="{StaticResource SessionCard}">
@@ -47,7 +47,7 @@
           <Viewbox MaxHeight="57" Margin="4,0" Stretch="Uniform" StretchDirection="DownOnly">
             <TextBlock Text="{Binding TotalTime}" FontFamily="Georgia" FontSize="52" Foreground="{StaticResource SessionGold}"/>
           </Viewbox>
-          <TextBlock Text="Tiempo total de juego" FontFamily="Georgia" FontStyle="Italic" FontSize="15.5"
+          <TextBlock Text="Tiempo total de juego" FontSize="14"
                      TextAlignment="Center" TextWrapping="Wrap" Foreground="#EBDFCA" Margin="0,1,0,0"/>
         </StackPanel>
         <Border Grid.Column="1" Margin="0,16" Background="#74613D"/>
@@ -55,7 +55,7 @@
           <Viewbox MaxHeight="57" Margin="4,0" Stretch="Uniform" StretchDirection="DownOnly">
             <TextBlock Text="{Binding SessionCount}" FontFamily="Georgia" FontSize="52" Foreground="{StaticResource SessionGold}"/>
           </Viewbox>
-          <TextBlock Text="{Binding SessionLabel}" FontFamily="Georgia" FontStyle="Italic" FontSize="15.5"
+          <TextBlock Text="{Binding SessionLabel}" FontSize="14"
                      TextAlignment="Center" TextWrapping="Wrap" Foreground="#EBDFCA" Margin="0,1,0,0"/>
         </StackPanel>
       </Grid>
@@ -63,7 +63,7 @@
 
     <Grid Grid.Row="2" Margin="1,17,0,11">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <TextBlock Text="HISTORIAL DE SESIONES" FontFamily="Georgia" FontSize="16" Foreground="#DAB26B"/>
+      <TextBlock Text="HISTORIAL DE SESIONES" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource GoldBright}"/>
       <Border Grid.Column="1" Height="1" Margin="12,0,0,0" Background="{StaticResource SessionRule}" VerticalAlignment="Center"/>
     </Grid>
 
@@ -74,13 +74,13 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <Border MinHeight="56" Margin="0,0,0,7" Padding="19,8,11,8"
-                      Background="{StaticResource SessionRow}" BorderBrush="#5C5745" BorderThickness="1" CornerRadius="8">
+                      Background="{StaticResource SessionRow}" BorderBrush="#3B414E" BorderThickness="1" CornerRadius="8">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="2.1*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="1.22*"/></Grid.ColumnDefinitions>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Border Width="37" Height="37" CornerRadius="8" BorderBrush="#9B7D43" BorderThickness="1"
-                            HorizontalAlignment="Left" VerticalAlignment="Center" Background="#191C15">
+                            HorizontalAlignment="Left" VerticalAlignment="Center" Background="#161B22">
                       <Grid>
                         <Image Width="30" Height="30" Source="{StaticResource SessionEmblem}" Visibility="{Binding UseEmblem, Converter={StaticResource SessionVisibility}}"/>
                         <Viewbox Width="25" Height="25" IsHitTestVisible="False">
@@ -92,16 +92,16 @@
                       </Grid>
                     </Border>
                     <StackPanel Grid.Column="1" Margin="8,0,8,0" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Edition}" FontFamily="Georgia" FontSize="17" Foreground="#F3E9D6"
+                      <TextBlock Text="{Binding Edition}" FontWeight="SemiBold" FontSize="14" Foreground="#F3E9D6"
                                  TextWrapping="Wrap"/>
-                      <TextBlock Text="{Binding Date}" FontFamily="Georgia" FontSize="13" Foreground="#C5B79C"
+                      <TextBlock Text="{Binding Date}" FontSize="12" Foreground="{StaticResource Muted}"
                                  TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
                   </Grid>
-                  <Border Grid.Column="1" Margin="0,3" Background="#5B5038"/>
-                  <TextBlock Grid.Column="2" Text="{Binding Duration}" FontFamily="Georgia" FontSize="16" Foreground="#F3E9D6"
+                  <Border Grid.Column="1" Margin="0,3" Background="#414754"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Duration}" FontSize="14" Foreground="#F3E9D6"
                              Margin="22,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  <Border Grid.Column="3" Margin="0,3" Background="#5B5038"/>
+                  <Border Grid.Column="3" Margin="0,3" Background="#414754"/>
                   <Border Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="7,0,0,0"
                           Padding="10,4" Background="{Binding BadgeFill}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="14">
                     <Grid>
@@ -110,7 +110,7 @@
                         <Path Data="{Binding StatusIcon}" Stroke="{Binding BadgeText}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                       </Canvas>
                       <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{Binding BadgeText}"
-                                 VerticalAlignment="Center" FontFamily="Georgia" FontSize="13.5" TextWrapping="Wrap" Margin="3,0,0,0"/>
+                                 VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Margin="3,0,0,0"/>
                     </Grid>
                   </Border>
                 </Grid>
@@ -120,7 +120,7 @@
         </ItemsControl>
       </ScrollViewer>
       <Border Visibility="{Binding IsEmpty, Converter={StaticResource SessionVisibility}}" VerticalAlignment="Top" Padding="16,16"
-              Background="{StaticResource SessionRow}" BorderBrush="#5C5745" BorderThickness="1" CornerRadius="8">
+              Background="{StaticResource SessionRow}" BorderBrush="#3B414E" BorderThickness="1" CornerRadius="8">
         <TextBlock Text="Todavía no hay sesiones guardadas para este perfil." FontFamily="Georgia" FontSize="15"
                    Foreground="#C5B79C" TextWrapping="Wrap"/>
       </Border>
@@ -130,7 +130,7 @@
       <Border Height="1" Background="{StaticResource SessionRule}" Margin="0,0,0,15"/>
       <Button Click="Close_Click" IsDefault="True" Style="{StaticResource GoldButton}" Height="40" MinWidth="126"
               AutomationProperties.Name="Cerrar" HorizontalAlignment="Right">
-        <TextBlock Text="Cerrar" FontFamily="Georgia" FontSize="16" FontWeight="SemiBold"/>
+        <TextBlock Text="Cerrar" FontSize="14" FontWeight="SemiBold"/>
       </Button>
     </StackPanel>
   </Grid>

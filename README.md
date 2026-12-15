@@ -1,8 +1,17 @@
 # Destiny Launcher
 
-Versión de producción: **1.0.5**. Para distribuir a jugadores, compartir el
-`DestinyLauncherSetup.exe` de la release estable (instalador offline autocontenido). El modpack usa
-un versionado independiente; su release actual es `2026.0.1-alpha`.
+Esta rama prueba un rediseño de la interfaz WPF de Windows a partir de `c73b51b`. Para distribuir el launcher a jugadores se sigue usando el instalador de la release estable.
+
+### Probar el rediseño sin cambiar la instalación habitual
+
+Con el SDK de .NET 10 en Windows, ejecuta desde la raíz del repositorio
+
+```powershell
+.\tools\Publish-Launcher.ps1 -Experiment -PortableTest -OutputPath .\artifacts\redesign\portable
+.\artifacts\redesign\portable\DestinyLauncher.exe
+```
+
+Con estos parámetros el ejecutable guarda por defecto su configuración, cuentas, caché y juego en `datos-prueba` junto al propio ejecutable. La copia portátil arranca sin los perfiles de la instalación habitual. La descarga del modpack es real si se confirma en Instalación. Para previsualizar estados simulados, usa las pruebas de interfaz descritas más abajo.
 
 Launcher de escritorio para el modpack Destiny, construido con WPF y .NET 10.
 
@@ -15,7 +24,7 @@ La adaptación para Linux se desarrolla por separado con Avalonia. La rama `linu
 - Publicación para Windows x64: `tools/Publish-Launcher.ps1`
 - Publicación de prueba sin tocar `publish/`: `tools/Publish-Launcher.ps1 -Experiment` (salida en `publish-experiment/`).
 - La salida de publicación se reemplaza en `publish/`; no se versiona en Git.
-- La interfaz refinada es la versión principal. La publicación es autocontenida para Windows x64 y genera un solo ejecutable, sin requerir una instalación de .NET.
+- La publicación es autocontenida para Windows x64 y genera un solo ejecutable, sin requerir una instalación de .NET.
 - Destiny consulta `Destiny-Dynasty/Modpack/main/manifests/destiny.json`, con los archivos alojados en las releases de ese repositorio.
 - Destiny Lite consulta `Destiny-Dynasty/Modpack-Lite/main/manifests/destiny-lite.json`. El repositorio está preparado para su primera publicación; mientras no exista un pack real no se publica un manifiesto vacío ni una versión ficticia.
 
@@ -33,7 +42,7 @@ Los argumentos de Java se guardan en `JavaArguments` y se aplican a ambas varian
 
 El launcher descarga Minecraft Java 1.20.1, instala Fabric y después sincroniza los archivos del modpack desde su manifiesto. Fabric carga los mods desde la carpeta específica de la edición seleccionada mediante `fabric.modsFolder`. Antes de jugar se aplican las configuraciones guardadas para esa edición; cuando se cierra Minecraft, se guardan todos sus cambios, incluidos los archivos personalizados y los archivos nuevos. Las configuraciones de Destiny se guardan en `.destiny-profile-data/destiny`; Lite y Staff las conservan en sus carpetas de perfil. Un registro recuperable conserva cambios si el launcher o el juego se cierra inesperadamente, y el launcher impide cambiar de perfil si detecta que Minecraft sigue abierto. Consulta Fabric Meta para elegir el loader estable más reciente compatible con Minecraft 1.20.1 y guarda esa selección durante 24 horas; si el servicio no está disponible, utiliza la versión fijada en el manifiesto o la configuración.
 
-La sección **Juego** de Ajustes agrupa el modo de ventana, la resolución y «Entrar automáticamente al servidor». Permite elegir Ventana (1280 × 720 por defecto), Maximizada o Pantalla completa. La resolución editable se aplica al modo Ventana y admite anchos de 640 a 7680 y altos de 360 a 4320 píxeles. Maximizada usa el área de trabajo del escritorio; Pantalla completa activa el modo de Minecraft. Al volver a Ventana se desactiva también el `fullscreen` guardado por Minecraft, conservando el resto de `options.txt`, incluido el idioma. Los valores se guardan junto a los ajustes existentes y se aplican a ambas variantes. Multicuentas conserva su control independiente en la cabecera.
+La sección **Juego** de Ajustes agrupa el modo de ventana, la resolución y «Entrar automáticamente al servidor». Permite elegir Ventana (1280 × 720 por defecto), Maximizada o Pantalla completa. La resolución editable se aplica al modo Ventana y admite anchos de 640 a 7680 y altos de 360 a 4320 píxeles. Maximizada usa el área de trabajo del escritorio; Pantalla completa activa el modo de Minecraft. Al volver a Ventana se desactiva también el `fullscreen` guardado por Minecraft, conservando el resto de `options.txt`, incluido el idioma. Los valores se guardan junto a los ajustes existentes y se aplican a ambas variantes. La sección **Rendimiento** reúne la RAM y los argumentos de Java. **Cuentas y Discord** contiene Multicuentas, la vinculación y la visibilidad de la actividad. Cambiar de sección conserva los cambios pendientes. Si falla la validación al guardar, se muestra la sección del campo afectado.
 
 «Entrar automáticamente al servidor» controla la conexión a Destiny Dynasty al iniciar Minecraft. Está desactivada por defecto para configuraciones nuevas; se conserva la preferencia de los jugadores existentes. Desactivarla omite los argumentos de conexión y permite iniciar el juego en su menú.
 
@@ -47,7 +56,7 @@ Al abrir el launcher o cambiar de variante solo se lee `destiny-installed.json` 
 
 Si cambia la versión del manifiesto, se prepara la actualización al pulsar Jugar/Actualizar. Solo se inspeccionan los archivos cuyo contenido cambió en el manifiesto y los candidatos a eliminación. Se conservan las modificaciones y eliminaciones locales, así como los archivos añadidos por el jugador y las colisiones con archivos que el launcher no gestiona. Las descargas nuevas mantienen la validación de tamaño y SHA-256, la preparación temporal y la recuperación ante errores. Para distribuir un cambio del modpack hay que incrementar su versión en el manifiesto; republicar archivos con el mismo número no obliga a reparar instalaciones existentes.
 
-Multicuentas está desactivado inicialmente. El perfil offline existente se conserva. Al activarlo en Ajustes, el perfil de Inicio ofrece un menú con las cuentas guardadas y «Gestionar cuentas». El gestor añade o elimina nombres de 3 a 16 letras, números o guiones bajos, sin duplicados por mayúsculas/minúsculas. Sus cambios se aplican solo con Guardar. Eliminar la cuenta activa selecciona la primera restante; eliminar todas exige introducir un nombre válido para jugar. Desactivar la opción conserva la lista y restaura la edición sencilla del nombre. Se guardan únicamente nombres locales; no se introduce autenticación Microsoft.
+Multicuentas está desactivado inicialmente. El perfil offline existente se conserva. Al activarlo en Ajustes, el perfil de la cabecera ofrece un menú con las cuentas guardadas y «Gestionar cuentas». El gestor añade o elimina nombres de 3 a 16 letras, números o guiones bajos, sin duplicados por mayúsculas/minúsculas. Sus cambios se aplican solo con Guardar. Eliminar la cuenta activa selecciona la primera restante; eliminar todas exige introducir un nombre válido para jugar. Desactivar la opción conserva la lista y restaura la edición sencilla del nombre. El perfil local puede usarse sin iniciar sesión con Microsoft.
 
 Las cabezas se obtienen de la textura pública de Mojang correspondiente al nombre y se recortan con su capa de sombrero. La imagen verificada se guarda bajo `cache/player-heads` y se muestra desde disco antes de refrescar. La caché dura siete días; un fallo conserva la imagen anterior y retrasa seis horas el siguiente intento. Los nombres sin textura pública usan la inicial del perfil y nunca guardan un Steve de respaldo devuelto por un renderizador externo. Las skins de servicios privados del servidor no se consultan.
 
@@ -77,13 +86,13 @@ La distribución futura de Lite se prepara en [Destiny-Dynasty/Modpack-Lite](htt
 
 Los colores y controles compartidos están en `DestinyLauncher/Themes/DestinyTheme.xaml`; los mensajes y acciones según el estado real están en `Models/LauncherPresentation.cs`. Las transiciones breves de `UiMotion.cs` consultan la preferencia de animación de Windows. La selección de variante solo persiste la elección y consulta el manifiesto; la descarga empieza con la acción principal.
 
-Inicio presenta el pack activo, el perfil y la acción principal. La selección de Destiny / Destiny Lite está en **Instalación**, accesible desde la barra lateral o desde «Administrar instalación». En una primera instalación, el botón de Inicio abre esa sección antes de pedir el perfil o descargar archivos. Con un pack ya instalado, «Jugar» conserva el acceso directo al flujo habitual.
+Inicio presenta el pack activo, el perfil y la acción principal. La selección de Destiny, Destiny Lite y, con autorización, Destiny Staff está en **Instalación**. Se abre desde la cabecera o pulsando la edición situada encima del botón principal. El reloj junto al perfil abre el historial local de partidas. En una primera instalación, el botón de Inicio abre esa sección antes de pedir el perfil o descargar archivos. Con un pack ya instalado, «Jugar» conserva el acceso directo al flujo habitual.
 
-Los emblemas pequeños comparten una imagen decodificada a 112 píxeles y remuestreo `HighQuality` de WPF; el título la presenta a 28 px y la barra lateral a 40 px. El arte original del banner se conserva. El marco usa un radio de 18 px, con recorte del contenido y región nativa de `WindowChrome`.
+La cabecera muestra el emblema del árbol a 43 unidades de WPF. El título de Inicio usa los trazados de `Themes/Wordmark.xaml` y conserva el mismo paisaje para el vídeo y para el fondo estático. El marco usa un radio de 18 px, con recorte del contenido y región nativa de `WindowChrome`.
 
 La ventana tiene tamaño fijo: 1000 × 620 unidades de WPF, respetando el escalado de Windows. Si el área útil del escritorio es menor, se ajusta una sola vez al abrir y queda bloqueada en ese tamaño. Solo permite mover, minimizar y cerrar; no hay botón de maximizar ni bordes redimensionables. `WindowWorkArea.cs` bloquea también los comandos nativos de maximización y cambio de tamaño, incluido el doble clic en la barra de título. Las herramientas de vista previa conservan el cambio programático de tamaño para verificar distribución y escalado sin afectar a sesiones reales.
 
-En reposo se omiten el pie de estado y las frases bajo Jugar/Instalar. Las operaciones, avisos y errores mantienen sus mensajes. Instalación ofrece «Abrir carpeta» para la carpeta de juego compartida cuando existe, sin crear directorios. Ajustes conserva etiquetas y validaciones; la barra rápida de RAM incluye divisiones discretas cada 2 GB, sin números ni puntos adicionales, permite pasos de 1 GB y mantiene la entrada manual del rango admitido por el backend. Los iconos de Inicio, Instalación, Ajustes y carpeta usan los SVG de `Assets`, convertidos a geometrías WPF con el color heredado del control.
+La línea bajo la acción principal muestra el estado y la versión. Si hay una actualización, muestra el cambio entre versiones. Durante una descarga, el porcentaje indica el progreso de la etapa que se puede medir. Si se desconoce el total se omite el porcentaje. Instalación ofrece «Abrir carpeta» para la carpeta de juego compartida cuando existe, sin crear directorios. Ajustes conserva etiquetas y validaciones; la barra rápida de RAM incluye divisiones discretas cada 2 GB, sin números ni puntos adicionales, permite pasos de 1 GB y mantiene la entrada manual del rango admitido por el backend. Los iconos de Inicio, Instalación, Ajustes y carpeta usan los SVG de `Assets`, convertidos a geometrías WPF con el color heredado del control.
 
 ## Opciones del juego y reparación
 
@@ -111,13 +120,13 @@ Ese perfil hereda e instala los archivos base de Minecraft en una sola pasada, s
 
 ## Comunidad
 
-Los tres iconos inferiores de la barra lateral abren en el navegador predeterminado [Discord](https://dsc.gg/destiny-dynasty-mc), [YouTube](https://www.youtube.com/@destiny_dynasty) y [X](https://x.com/DestinyDynasty_). Tienen etiquetas accesibles, foco de teclado y tooltips; no cambian la vista ni la selección del modpack. Los trazados vectoriales proceden de Simple Icons (CC0) y se incluyen directamente en `IconGlyphs.cs`, sin descargas de iconos en tiempo de ejecución.
+En la parte inferior de Inicio se encuentran los enlaces a la [web oficial](https://destinydynasty.site), [Discord](https://dsc.gg/destiny-dynasty-mc), [YouTube](https://www.youtube.com/@destiny_dynasty), [X](https://x.com/DestinyDynasty_) y Tatnik Host. Tienen etiquetas accesibles, foco de teclado y tooltips; no cambian la vista ni la selección del modpack. Los trazados vectoriales proceden de Simple Icons (CC0) y se incluyen directamente en `IconGlyphs.cs`, sin descargas de iconos en tiempo de ejecución.
 
 ## Novedades del launcher
 
 El carrusel de Inicio consume `https://destiny-dynasty.github.io/news.json`. La web y el feed se mantienen juntos en [Destiny-Dynasty/destiny-dynasty.github.io](https://github.com/Destiny-Dynasty/destiny-dynasty.github.io); su README explica cómo subir imágenes y editar el feed desde GitHub. No se incluyen credenciales en el launcher y publicar una noticia no requiere recompilarlo.
 
-La imagen cambia aproximadamente cada cinco segundos. El texto breve y las flechas aparecen al pasar el cursor o dar foco con el teclado. Al avanzar, la imagen nueva entra desde la derecha mientras la anterior sale por la izquierda; al retroceder se invierte el sentido. Ambas recorren el ancho completo y frenan suavemente al final. Los indicadores permiten seleccionar una noticia. Hover, foco, ventana inactiva/minimizada y operaciones del juego pausan el temporizador. Con movimiento reducido del sistema se usa navegación manual sin transiciones.
+La imagen cambia aproximadamente cada cinco segundos. Las flechas están siempre visibles si hay varias noticias. El texto breve aparece al pasar el cursor o dar foco con el teclado. Al avanzar, la imagen nueva entra desde la derecha mientras la anterior sale por la izquierda; al retroceder se invierte el sentido. Ambas recorren el ancho completo y frenan suavemente al final. Los indicadores permiten seleccionar una noticia. Hover, foco, ventana inactiva/minimizada y operaciones del juego pausan el temporizador. Con movimiento reducido del sistema se usa navegación manual sin transiciones.
 
 `Services/NewsFeedService.cs` descarga el feed y sus imágenes en segundo plano. Guarda la última versión válida dentro de `cache/news`, valida HTTPS, tamaño y formato, y limita el contenido a ocho banners con textos de hasta 90 caracteres. Al fallar la red conserva la caché; sin caché incluye tres noticias con sus portadas y enlaces. Un feed válido con `items: []` oculta el carrusel. Las novedades nunca alteran el estado de instalación ni bloquean Jugar.
 

@@ -86,6 +86,7 @@ public partial class MainWindow
         _launchDownload.Update("Descargando mapa · 0/524288000 bytes", 0);
         const string progress = "Descargando mapa · 209715200/524288000 bytes";
         var detail = _launchDownload.Update(progress, 30);
+        PrimaryLabel.Text = LauncherPresentation.ProgressAction(progress);
         RenderLaunchSteps(_launchDownload.Steps);
         SetNotice(LauncherPresentation.ProgressStatus(progress), detail, "Gold");
         Progress.IsIndeterminate = false;

@@ -103,8 +103,6 @@ public partial class NewsCarousel : UserControl
     private void UpdateInteraction()
     {
         var reveal = CaptionRevealed;
-        HoverControls.IsHitTestVisible = reveal;
-        Fade(HoverControls, reveal ? 1 : 0, 100);
         Fade(CaptionSurface, reveal ? 1 : 0, 140);
         UpdatePlayback();
     }
