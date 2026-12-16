@@ -19,6 +19,7 @@ internal static class Program
         double? introStart = null;
         double? mainStart = null;
         var overlap = false;
+        var preparedWhileHidden = false;
         var failed = false;
         var animations = SystemParameters.ClientAreaAnimation;
         // Sample the source once per WPF render, not each frame dequeued during catch-up.
@@ -26,6 +27,9 @@ internal static class Program
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
         {
             if (sender is not Window { Title: "Destiny · Iniciando", Content: Image image } intro) return;
+            preparedWhileHidden = app.MainWindow is MainWindow { IsVisible: false } launcher
+                && new System.Windows.Interop.WindowInteropHelper(launcher).Handle != IntPtr.Zero
+                && launcher.FindName("PrimaryButton") is Button { IsArrangeValid: true, ActualWidth: > 0, ActualHeight: > 0 };
             var previous = image.Source;
             void Sample(object? sender, EventArgs args)
             {
@@ -52,7 +56,7 @@ internal static class Program
             if (main is not null)
             {
                 mainStart = clock.Elapsed.TotalSeconds;
-                failed = overlap || (animations && (introStart is null || mainStart - introStart < 2.9));
+                failed = overlap || (animations && (!preparedWhileHidden || introStart is null || mainStart - introStart < 2.9));
                 timer.Stop();
                 main.Close(); // Also verifies OnMainWindowClose terminates the real App.
             }
@@ -73,7 +77,7 @@ internal static class Program
             first1250ms = frameTimes.Count(t => t - frameTimes[0] < 1250),
             maxGapMs = Math.Round(frameTimes.Zip(frameTimes.Skip(1), (a, b) => b - a).DefaultIfEmpty().Max(), 1)
         };
-        var result = new { animations, introStart, mainStart, overlap, exit, cadence, passed = !failed && mainStart is not null };
+        var result = new { animations, introStart, mainStart, preparedWhileHidden, overlap, exit, cadence, passed = !failed && mainStart is not null };
         var output = Path.GetFullPath("artifacts/startup-smoke");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "startup-result.json"), JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));

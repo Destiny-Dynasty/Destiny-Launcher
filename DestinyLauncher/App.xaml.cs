@@ -123,15 +123,27 @@ public partial class App : Application
                 catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Intro omitida: {ex}"); }
             }
 
-            if (intro is not null && !await intro.PlayAsync())
+            if (intro is not null)
             {
-                launcher.Close();
-                Shutdown();
-                return;
+                launcher.PrepareForIntro();
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                if (!await intro.PlayAsync())
+                {
+                    launcher.Close();
+                    Shutdown();
+                    return;
+                }
             }
 
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             launcher.Show();
+#if PORTABLE_TEST
+            if (intro is not null)
+            {
+                try { new AppLogger(launcher.DataPaths).Info(intro.PlaybackSummary()); }
+                catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
+            }
+#endif
             launcher.SetPresence();
             _ = LauncherLinks.ListenAsync(linkName,
                 next => Dispatcher.BeginInvoke(() => launcher.OpenSection(next)), _linkLifetime.Token);

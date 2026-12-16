@@ -21,6 +21,7 @@ internal sealed class IntroWindow : Window
     private readonly Stopwatch _clock = new();
     private readonly TaskCompletionSource<bool> _completion = new();
     private int _frame = -1;
+    private readonly List<double> _sourceChanges = new(FrameCount);
     internal bool IsPlaying { get; private set; }
 
     internal IntroWindow(BitmapSource[] frames)
@@ -90,6 +91,7 @@ internal sealed class IntroWindow : Window
     {
         if (_completion.Task.IsCompleted || IsPlaying) return;
         IsPlaying = true;
+        _sourceChanges.Add(0);
         _clock.Start();
         CompositionTarget.Rendering += RenderFrame;
     }
@@ -101,12 +103,21 @@ internal sealed class IntroWindow : Window
         if (index >= (_streamFrames is not null ? FrameCount : _frames.Length)) { Finish(true); return; }
         if (_streamFrames is not null)
         {
+            var previous = _streamFrames.Current;
             _streamFrames.Advance(index, frame => _image.Source = frame);
+            // Count at most one change per render, even if the decoder caught up several frames.
+            if (previous != _streamFrames.Current) _sourceChanges.Add(elapsed * 1000);
             return;
         }
         if (index == _frame) return;
         _frame = index;
         _image.Source = _frames[index];
+    }
+
+    internal string PlaybackSummary()
+    {
+        var gaps = _sourceChanges.Zip(_sourceChanges.Skip(1), (a, b) => b - a);
+        return FormattableString.Invariant($"Aurora WPF: {_sourceChanges.Count}/{FrameCount} frames, {_sourceChanges.Count(t => t < 1250)} in first 1250 ms, longest gap {gaps.DefaultIfEmpty().Max():F1} ms, elapsed {_clock.ElapsedMilliseconds} ms");
     }
 
     private void Finish(bool proceed)

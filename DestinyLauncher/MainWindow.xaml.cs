@@ -106,6 +106,7 @@ public partial class MainWindow : Window
             // Showing the window again after a game must not repeat startup requests.
             if (_initialLoadStarted) return;
             _initialLoadStarted = true;
+            RefreshPlayerHead();
             if (!_previewMode) _ = LoadNewsAsync();
             if (_launcherUpdates is not null) _ = CheckLauncherUpdateAsync();
             if (!_previewMode && _discord.IsLinked && await RefreshDiscordAsync() && _requestedStaff) _config.SelectedEdition = PackEdition.DestinyStaff;
@@ -164,6 +165,18 @@ public partial class MainWindow : Window
             else _installationData.Register(_paths.Instance(launchSlug), restoreMissingMarker: true);
         }
         catch (Exception ex) { _log.Error("Could not register instance ownership", ex); }
+    }
+
+    internal void PrepareForIntro()
+    {
+        // Create the native window without showing it or starting the Loaded handlers.
+        new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+        Visibility = Visibility.Hidden;
+        ApplyTemplate();
+        var size = new Size(Width, Height);
+        Measure(size);
+        Arrange(new Rect(size));
+        UpdateLayout();
     }
 
     private void ConfigureInitialWindowSize()
@@ -252,7 +265,7 @@ public partial class MainWindow : Window
         PlayerInitial.Text = string.IsNullOrWhiteSpace(_config.PlayerName) ? "D" : _config.PlayerName[..1].ToUpperInvariant();
         RefreshAccountMenu();
         RefreshGameMenu();
-        RefreshPlayerHead();
+        if (_initialLoadStarted || _previewMode) RefreshPlayerHead();
         EditionText.Text = Pack.Name;
         EditionArtwork.Background = _config.SelectedEdition switch
         {
