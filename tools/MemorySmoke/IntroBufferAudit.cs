@@ -25,7 +25,7 @@ internal static class IntroBufferAudit
             await Task.Delay(50);
             lock (created) Check(created.Count == 4, "A busy UI retains at most the visible frame plus three queued frames");
             var displayed = new List<int> { buffer.Current.Index };
-            for (var index = 1; index < 73; index++)
+            for (var index = 1; index < IntroFrameBuffer<Frame>.FrameCount; index++)
             {
                 var deadline = DateTime.UtcNow.AddSeconds(5);
                 while (buffer.Current.Index < index)
@@ -35,7 +35,7 @@ internal static class IntroBufferAudit
                     await Task.Delay(1);
                 }
             }
-            Check(displayed.SequenceEqual(Enumerable.Range(0, 73)), "Every original frame is presented in order without changing its data");
+            Check(displayed.SequenceEqual(Enumerable.Range(0, IntroFrameBuffer<Frame>.FrameCount)), "Every original frame is presented in order without changing its data");
         }
         finally { buffer.Dispose(); buffer.Dispose(); }
         lock (created) Check(created.All(frame => frame.Disposals == 1), "Natural completion releases every frame exactly once");

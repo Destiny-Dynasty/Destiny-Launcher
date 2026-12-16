@@ -13,8 +13,8 @@ namespace DestinyLauncher;
 /// <summary>A short, codec-independent, per-pixel transparent startup animation.</summary>
 internal sealed class IntroWindow : Window
 {
-    internal const int FrameCount = 73;
-    internal const double FramesPerSecond = 24;
+    internal const int FrameCount = IntroFrameBuffer<BitmapSource>.FrameCount;
+    internal const double FramesPerSecond = IntroFrameBuffer<BitmapSource>.FramesPerSecond;
     private readonly Image _image;
     private BitmapSource[] _frames;
     private IntroFrameBuffer<BitmapSource>? _streamFrames;

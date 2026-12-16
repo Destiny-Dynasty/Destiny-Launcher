@@ -69,7 +69,7 @@ internal static class Program
         };
         timer.Start();
         var exit = app.Run();
-        // 30 frames at 24 fps. Report cadence separately from the functional checks
+        // 75 frames at 60 fps. Report cadence separately from the functional checks
         // so a busy test machine does not turn a timing fluctuation into a failure.
         var cadence = frameTimes.Count == 0 ? null : new
         {

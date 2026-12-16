@@ -195,8 +195,8 @@ internal static partial class Program
     private static async Task AuditIntro()
     {
         var frames = await IntroWindow.LoadFramesAsync();
-        Assert(frames.Length == 73 && frames.All(f => f.IsFrozen && f.PixelWidth == 512 && f.PixelHeight == 512),
-            "All 73 embedded alpha frames decode and can cross threads");
+        Assert(frames.Length == 183 && IntroWindow.FramesPerSecond == 60 && frames.All(f => f.IsFrozen && f.PixelWidth == 512 && f.PixelHeight == 512),
+            "All 183 embedded alpha frames decode and can cross threads");
         var pixels = new byte[512 * 512 * 4];
         for (var index = 0; index < frames.Length; index++)
         {

@@ -7,7 +7,7 @@ El proyecto Linux usa Avalonia y comparte modelos, configuración, rutas, recurs
 - La versión de Linux conserva la navegación lateral, la portada y el selector de edición de la interfaz anterior. El experimento de esta rama se limita a WPF en Windows.
 - La portada, marca, imágenes de noticias y arte de Destiny/Destiny Lite son los mismos archivos de `DestinyLauncher/Assets` usados por Windows.
 - `tools/Compare-LauncherUi.ps1` compara la geometría con WPF en dos tamaños. En esta rama se esperan diferencias visuales. La referencia de Windows anterior al rediseño está en `c73b51b`.
-- La intro utiliza los 73 fotogramas originales de Windows. El MP4 `reino-rayos-v6.mp4` se reproduce con LibVLC y conserva el póster si falla. Al minimizar, el reproductor se pausa; al ocultar la ventana o preparar el juego, se libera.
+- Aurora comparte con Windows la secuencia de 183 fotogramas a 60 fps. El MP4 `reino-rayos-v6.mp4` se reproduce con LibVLC y conserva el póster si falla. Al minimizar, el reproductor se pausa; al ocultar la ventana o preparar el juego, se libera.
 - Rutas XDG para datos, configuración, caché y registros; `--data-root` mantiene un modo aislado para desarrollo.
 - Lee los manifiestos HTTPS públicos de Destiny y Destiny Lite, guarda la edición seleccionada e instala o actualiza sus archivos gestionados.
 - El inicio preliminar de Microsoft abre el navegador predeterminado, recibe el callback por loopback y guarda credenciales en Secret Service. El redirect aún debe probarse con el client ID Xbox/Minecraft real.

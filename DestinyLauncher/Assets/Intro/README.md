@@ -1,7 +1,7 @@
 # Aurora
 
-Windows y Linux incluyen `emblem.zip` en el ejecutable. Contiene 73 PNG RGBA
-de 512 × 512, numerados de `0000.png` a `0072.png`, que se reproducen a 24 fps.
+Windows y Linux incluyen `emblem.zip` en el ejecutable. Contiene 183 PNG RGBA
+de 512 × 512, numerados de `0000.png` a `0182.png`, que se reproducen a 60 fps.
 El exterior es transparente, los destellos tienen alfa variable y el centro
 de obsidiana permanece opaco. La animación es silenciosa.
 

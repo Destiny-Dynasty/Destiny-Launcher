@@ -13,11 +13,11 @@ namespace DestinyLauncher.Linux;
 /// <summary>The original Windows startup animation, rendered without a video codec.</summary>
 internal sealed class IntroWindow : Window
 {
-    private const int FrameCount = 73;
-    private const double FramesPerSecond = 24;
+    private const int FrameCount = IntroFrameBuffer<Bitmap>.FrameCount;
+    private const double FramesPerSecond = IntroFrameBuffer<Bitmap>.FramesPerSecond;
     private readonly IntroFrameBuffer<Bitmap> _frames;
     private readonly Image _image;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1000.0 / 24) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1000.0 / FramesPerSecond) };
     private readonly Stopwatch _clock = new();
     private readonly Action _showLauncher;
     private bool _finished;

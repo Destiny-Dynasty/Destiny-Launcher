@@ -1,4 +1,4 @@
-// Aurora — Destiny Dynasty | Offline 24 fps renderer, coordinates in the 900 unit SVG viewBox.
+// Aurora — Destiny Dynasty | Offline 60 fps renderer, coordinates in the 900 unit SVG viewBox.
 const path = require("node:path"),
   fs = require("node:fs"),
   { createCanvas, ImageData, loadImage } = require("@napi-rs/canvas"),
@@ -511,9 +511,10 @@ async function main() {
   // The launcher reads the numbered frames from the ZIP. Leave the checked-in asset intact for comparison.
   const output = path.resolve(__dirname, "../../artifacts/aurora");
   fs.mkdirSync(output, { recursive: true });
-  for (let i = 0; i < 73; i++) {
+  for (let i = 0; i < 183; i++) {
     const file = String(i).padStart(4, "0") + ".png";
-    const master = render(i);
+    // Keep the choreography in its original 24 fps timebase and sample it at 60 fps.
+    const master = render((i * 24) / 60);
     png.clearRect(0, 0, 512, 512);
     const im = await loadImage(master);
     png.imageSmoothingQuality = "high";
