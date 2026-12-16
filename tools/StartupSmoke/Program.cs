@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using DestinyLauncher;
 
@@ -19,6 +21,26 @@ internal static class Program
         var overlap = false;
         var failed = false;
         var animations = SystemParameters.ClientAreaAnimation;
+        // Sample the source once per WPF render, not each frame dequeued during catch-up.
+        var frameTimes = new List<double>();
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
+        {
+            if (sender is not Window { Title: "Destiny · Iniciando", Content: Image image } intro) return;
+            var previous = image.Source;
+            void Sample(object? sender, EventArgs args)
+            {
+                if (previous == image.Source) return;
+                previous = image.Source;
+                frameTimes.Add(clock.Elapsed.TotalMilliseconds);
+            }
+            intro.ContentRendered += (_, _) =>
+            {
+                if (frameTimes.Count > 0) return;
+                frameTimes.Add(clock.Elapsed.TotalMilliseconds);
+                CompositionTarget.Rendering += Sample;
+            };
+            intro.Closed += (_, _) => CompositionTarget.Rendering -= Sample;
+        }));
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(15) };
         timer.Tick += (_, _) =>
         {
@@ -43,7 +65,15 @@ internal static class Program
         };
         timer.Start();
         var exit = app.Run();
-        var result = new { animations, introStart, mainStart, overlap, exit, passed = !failed && mainStart is not null };
+        // 30 frames at 24 fps. Report cadence separately from the functional checks
+        // so a busy test machine does not turn a timing fluctuation into a failure.
+        var cadence = frameTimes.Count == 0 ? null : new
+        {
+            frames = frameTimes.Count,
+            first1250ms = frameTimes.Count(t => t - frameTimes[0] < 1250),
+            maxGapMs = Math.Round(frameTimes.Zip(frameTimes.Skip(1), (a, b) => b - a).DefaultIfEmpty().Max(), 1)
+        };
+        var result = new { animations, introStart, mainStart, overlap, exit, cadence, passed = !failed && mainStart is not null };
         var output = Path.GetFullPath("artifacts/startup-smoke");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "startup-result.json"), JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));

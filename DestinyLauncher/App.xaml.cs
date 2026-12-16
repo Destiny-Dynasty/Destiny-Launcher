@@ -112,18 +112,18 @@ public partial class App : Application
         IntroWindow? intro = null;
         try
         {
-            if (SystemParameters.ClientAreaAnimation)
+            // Decode the first frame while WPF builds the launcher. Both windows share
+            // the dispatcher, so finish the synchronous XAML load before starting the clock.
+            var preparingIntro = SystemParameters.ClientAreaAnimation ? IntroWindow.CreateAsync() : null;
+            var launcher = new MainWindow(dataRoot: dataRoot, initialEdition: startup.Edition);
+            MainWindow = launcher;
+            if (preparingIntro is not null)
             {
-                try { intro = await IntroWindow.CreateAsync(); }
+                try { intro = await preparingIntro; }
                 catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Intro omitida: {ex}"); }
             }
 
-            var playback = intro?.PlayAsync();
-            // Let the first logo frame paint before preparing the main view.
-            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-            var launcher = new MainWindow(dataRoot: dataRoot, initialEdition: startup.Edition);
-            MainWindow = launcher;
-            if (playback is not null && !await playback)
+            if (intro is not null && !await intro.PlayAsync())
             {
                 launcher.Close();
                 Shutdown();
