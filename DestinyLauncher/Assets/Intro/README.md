@@ -1,10 +1,27 @@
-El archivo emblem.zip contiene 73 PNG RGBA de 512 × 512 para reproducirse a 24 fps.
-Derivados del video de Kling proporcionado por el usuario:
-`kling_20261019_VIDEO_Using_the__1633_0.mp4`.
+# Aurora
 
-Se quitó únicamente el fondo negro exterior y se conservó la textura interior.
-El recorte cuadrado mantiene el zoom y la duración del original (73/24 segundos).
-La intro del launcher es silenciosa. No necesita archivos externos ni códecs.
+Windows y Linux incluyen `emblem.zip` en el ejecutable. Contiene 73 PNG RGBA
+de 512 × 512, numerados de `0000.png` a `0072.png`, que se reproducen a 24 fps.
+El exterior es transparente, los destellos tienen alfa variable y el centro
+de obsidiana permanece opaco. La animación es silenciosa.
 
-Los másteres de 1080 × 1080 y el procesamiento local se encuentran en
-`artifacts/logo-intro/`; la versión para edición quedó en Descargas/Destiny-Intro.
+## Regenerar la secuencia
+
+El [generador](../../../tools/Aurora/aurora.cjs) usa los grupos `obsidiana`,
+`arbol` y `marco` del [emblema Engaste](../Brand/destiny-emblem.svg). Los
+puntos de giro de las hojas corresponden al dibujo de 900 × 900 unidades.
+Solo se necesita Node.js para regenerar los fotogramas. Desde la raíz del
+repositorio, ejecuta
+
+```sh
+npm ci --prefix tools/Aurora
+npm run --prefix tools/Aurora render
+```
+
+El resultado queda en `artifacts/aurora/emblem.zip`. Para adoptarlo, copia
+ese archivo a esta carpeta. En Windows, comprueba la transparencia, la
+duración, la omisión y el cierre con
+
+```sh
+dotnet run -c Release --project tools/UiSmoke -- artifacts/aurora/checks --intro-only
+```

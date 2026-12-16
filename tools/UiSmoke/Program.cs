@@ -197,13 +197,16 @@ internal static partial class Program
         var frames = await IntroWindow.LoadFramesAsync();
         Assert(frames.Length == 73 && frames.All(f => f.IsFrozen && f.PixelWidth == 512 && f.PixelHeight == 512),
             "All 73 embedded alpha frames decode and can cross threads");
-        foreach (var index in new[] { 0, 24, 72 })
+        var pixels = new byte[512 * 512 * 4];
+        for (var index = 0; index < frames.Length; index++)
         {
             var converted = new FormatConvertedBitmap(frames[index], PixelFormats.Bgra32, null, 0);
-            var pixels = new byte[512 * 512 * 4];
             converted.CopyPixels(pixels, 512 * 4, 0);
-            Assert(pixels[3] == 0 && pixels[(256 * 512 + 256) * 4 + 3] == 255,
-                $"Intro frame {index}: transparent exterior and opaque interior");
+            // The glow can reach a side of the frame. The corners must still show the desktop.
+            byte Alpha(int x, int y) => pixels[(y * 512 + x) * 4 + 3];
+            Assert(Alpha(0, 0) == 0 && Alpha(511, 0) == 0 && Alpha(0, 511) == 0 && Alpha(511, 511) == 0
+                && Alpha(256, 256) == 255,
+                $"Aurora frame {index}: transparent corners and opaque obsidian center");
         }
         IntroWindow MakeIntro() => new(frames)
         {
