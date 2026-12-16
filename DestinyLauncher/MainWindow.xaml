@@ -167,7 +167,8 @@
                                     <Path Grid.Column="2" Data="M1 6 L6 1 L11 6 M1 11 L6 16 L11 11" Width="12" Height="16" Stroke="{StaticResource GoldBright}" StrokeLineJoin="Round" StrokeThickness="1.4" Stretch="Uniform"/>
                                 </Grid>
                             </Button>
-                            <Grid Margin="0,12,0,0" Height="58">
+                            <Grid Margin="0,12,0,0">
+                                <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <Button x:Name="PrimaryButton" Style="{StaticResource LaunchButton}" Click="Primary_Click" AutomationProperties.Name="Acción principal">
                                     <Viewbox StretchDirection="DownOnly">
@@ -183,15 +184,15 @@
                                         BorderBrush="#8CD5B579" Click="GameOptions_Click" ToolTip="Opciones del juego" AutomationProperties.Name="Opciones del juego">
                                     <Path Data="M0 3 A2 2 0 1 0 4 3 A2 2 0 1 0 0 3 M8 3 A2 2 0 1 0 12 3 A2 2 0 1 0 8 3 M16 3 A2 2 0 1 0 20 3 A2 2 0 1 0 16 3" Width="20" Height="6" Fill="{StaticResource GoldBright}"/>
                                 </Button>
-                            </Grid>
-                            <TextBlock x:Name="Confirmation" HorizontalAlignment="Center" Foreground="{StaticResource Success}" FontSize="12"
-                                       FontWeight="SemiBold" Margin="0,14,0,0" TextTrimming="CharacterEllipsis"
-                                       Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-                            <Grid x:Name="InstallSummary" HorizontalAlignment="Center" Margin="0,14,0,0">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <Ellipse Width="6" Height="6" x:Name="PackIndicator" Margin="0,2,8,0"/>
-                                <TextBlock x:Name="PackStateText" Grid.Column="1" FontSize="12" FontWeight="SemiBold"/>
-                                <TextBlock x:Name="VersionSummary" Grid.Column="2" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="Confirmation" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Center" Foreground="{StaticResource Success}" FontSize="12"
+                                           FontWeight="SemiBold" Margin="0,14,0,0" TextTrimming="CharacterEllipsis"
+                                           Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                                <Grid x:Name="InstallSummary" Grid.Row="1" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Ellipse Width="6" Height="6" x:Name="PackIndicator" Margin="0,2,8,0"/>
+                                    <TextBlock x:Name="PackStateText" Grid.Column="1" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="VersionSummary" Grid.Column="2" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
                             </Grid>
                         </StackPanel>
                         <StackPanel x:Name="Community" Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="-8,0,0,0" VerticalAlignment="Bottom">

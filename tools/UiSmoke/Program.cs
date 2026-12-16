@@ -447,6 +447,11 @@ internal static partial class Program
             var button = Get<Button>(preview, "PrimaryButton"); button.BringIntoView(); await Idle();
             HorizontalBounds(preview, button, $"Primary action at {width}x{height}");
             var primaryBounds = button.TransformToAncestor(preview).TransformBounds(new Rect(button.RenderSize));
+            var summary = Get<Grid>(preview, "InstallSummary");
+            var summaryBounds = summary.TransformToAncestor(preview).TransformBounds(new Rect(summary.RenderSize));
+            Assert(Math.Abs(summaryBounds.Left + summaryBounds.Width / 2 - primaryBounds.Left - primaryBounds.Width / 2) <= 1
+                && summaryBounds.Width <= primaryBounds.Width + 1 && summaryBounds.Top >= primaryBounds.Bottom,
+                $"Status and version are centered under the primary action at {width}x{height}");
             var noticeTop = Get<Border>(preview, "StatusFooter").Visibility == Visibility.Visible
                 ? Get<TextBlock>(preview, "StatusText").TransformToAncestor(preview).Transform(new Point(0, 0)).Y : preview.ActualHeight;
             Assert(primaryBounds.Top >= 40 && primaryBounds.Bottom < noticeTop, $"Primary action is fully visible at {width}x{height}");
