@@ -370,8 +370,8 @@ internal static partial class Program
         CaptureLogoComparison(preview);
         var mark = Get<Image>(preview, "HeroMark");
         Assert(mark.Source is BitmapImage { PixelHeight: > 0 } logo
-            && logo.UriSource.OriginalString.EndsWith("/Combination-Mark-Destiny.png", StringComparison.Ordinal)
-            && mark.Stretch == Stretch.Uniform, "Home preserves the official emblem and lettering together without cropping");
+            && logo.UriSource.OriginalString.EndsWith("/Brand/destiny-dynasty.png", StringComparison.Ordinal)
+            && mark.Stretch == Stretch.Uniform, "Home shows the Engaste emblem and lettering without cropping");
 
         preview.SetAuditState("1.4.6", Check("1.4.7", true));
         Assert(Text(preview, "PrimaryLabel") == "ACTUALIZAR", "Changed pack offers update");
@@ -1304,7 +1304,7 @@ internal static partial class Program
     private static void CaptureLogoComparison(Window window)
     {
         var board = new Grid { Width = 720, Height = 150, Background = new SolidColorBrush(Color.FromRgb(18, 19, 16)) };
-        var original = new BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/destiny-emblem.png"));
+        var original = new BitmapImage(new Uri("pack://application:,,,/DestinyLauncher;component/Assets/Brand/destiny-emblem.png"));
         var optimized = Get<Image>(window, "TitleEmblem").Source;
         var variants = new[] { ("Antes · 22 px", 22d, (ImageSource)original, BitmapScalingMode.LowQuality), ("Alta calidad · 22 px", 22d, optimized, BitmapScalingMode.HighQuality), ("Título anterior · 28 px", 28d, optimized, BitmapScalingMode.HighQuality), ("Cabecera · 43 px", 43d, optimized, BitmapScalingMode.HighQuality) };
         for (var i = 0; i < variants.Length; i++)

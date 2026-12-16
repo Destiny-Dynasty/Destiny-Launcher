@@ -88,7 +88,9 @@ Los colores y controles compartidos están en `DestinyLauncher/Themes/DestinyThe
 
 Inicio presenta el pack activo, el perfil y la acción principal. La selección de Destiny, Destiny Lite y, con autorización, Destiny Staff está en **Instalación**. Se abre desde la cabecera o pulsando la edición situada encima del botón principal. El reloj junto al perfil abre el historial local de partidas. En una primera instalación, el botón de Inicio abre esa sección antes de pedir el perfil o descargar archivos. Con un pack ya instalado, «Jugar» conserva el acceso directo al flujo habitual.
 
-La cabecera muestra el emblema del árbol a 43 unidades de WPF. Inicio usa la marca oficial completa de `Combination-Mark-Destiny.png` y conserva el mismo paisaje para el vídeo y para el fondo estático. El marco usa un radio de 18 px, con recorte del contenido y región nativa de `WindowChrome`.
+La cabecera muestra el emblema del árbol a 43 unidades de WPF. Inicio usa la marca Engaste con el árbol y las letras en oro labrado. El vídeo y el fondo estático comparten el mismo paisaje. El marco usa un radio de 18 px, con recorte del contenido y región nativa de `WindowChrome`.
+
+Los originales vectoriales están en [Assets/Brand](DestinyLauncher/Assets/Brand). Al cambiar la marca, exporta `destiny-emblem.svg` (900 × 900) y `destiny-dynasty.svg` (1876 × 1436) como PNG transparentes del mismo nombre en esa carpeta. Windows, Linux y el instalador comparten esas imágenes. Para regenerar el icono de Windows, ejecuta `.\tools\Generate-LauncherIcon.ps1` desde la raíz del repositorio.
 
 La ventana tiene tamaño fijo: 1000 × 620 unidades de WPF, respetando el escalado de Windows. Si el área útil del escritorio es menor, se ajusta una sola vez al abrir y queda bloqueada en ese tamaño. Solo permite mover, minimizar y cerrar; no hay botón de maximizar ni bordes redimensionables. `WindowWorkArea.cs` bloquea también los comandos nativos de maximización y cambio de tamaño, incluido el doble clic en la barra de título. Las herramientas de vista previa conservan el cambio programático de tamaño para verificar distribución y escalado sin afectar a sesiones reales.
 

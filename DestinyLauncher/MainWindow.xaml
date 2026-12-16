@@ -14,13 +14,13 @@
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <ResourceDictionary>
-            <BitmapImage x:Key="OfficialBrand" UriSource="/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/Combination-Mark-Destiny.png"
+            <BitmapImage x:Key="OfficialBrand" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-dynasty.png"
                          DecodePixelHeight="672" CacheOption="OnLoad"/>
             <BitmapImage x:Key="Kingdom" UriSource="/DestinyLauncher;component/Assets/Video/reino-poster.jpg" CacheOption="OnLoad"/>
             <BooleanToVisibilityConverter x:Key="ShowActiveDownloadStep"/>
             <!-- Decode a shared, small source first; Fant resampling then resolves the final DPI size.
-                 The title bar and application icon keep the original tree emblem. -->
-            <BitmapImage x:Key="SmallEmblem" UriSource="/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/destiny-emblem.png" DecodePixelWidth="112" CacheOption="OnLoad"/>
+                 Use the same Engaste tree as the application icon. -->
+            <BitmapImage x:Key="SmallEmblem" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-emblem.png" DecodePixelWidth="112" CacheOption="OnLoad"/>
             <Style x:Key="SmallBrandMark" TargetType="Image">
                 <Setter Property="Source" Value="{StaticResource SmallEmblem}"/>
                 <Setter Property="Stretch" Value="Uniform"/>

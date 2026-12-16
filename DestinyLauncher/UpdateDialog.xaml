@@ -18,7 +18,7 @@
                 <Border>
                     <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#6010100F"/><GradientStop Color="#C010100F" Offset=".45"/><GradientStop Color="#FF10100F" Offset="1"/></LinearGradientBrush></Border.Background>
                 </Border>
-                <Image Source="/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/Combination-Mark-Destiny.png" Width="154" Height="176" Margin="16,62,16,0" VerticalAlignment="Top" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Source="/DestinyLauncher;component/Assets/Brand/destiny-dynasty.png" Width="154" Height="176" Margin="16,62,16,0" VerticalAlignment="Top" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <StackPanel Margin="24,0,20,26" VerticalAlignment="Bottom">
                     <Border Width="28" Height="1" Background="{StaticResource GoldDim}" HorizontalAlignment="Left" Margin="0,0,0,16"/>
                     <TextBlock Text="DESTINY LAUNCHER" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Gold}"/>

@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="..\DestinyLauncher\Assets\destiny-launcher.ico" Link="Assets\destiny-launcher.ico" />
-    <Content Include="..\DestinyLauncher\Assets\experiment\obsidian-gold-v1\destiny-emblem.png" Link="Assets\destiny-emblem.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\DestinyLauncher\Assets\Brand\destiny-emblem.png" Link="Assets\destiny-emblem.png" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Avalonia" Version="12.1.4" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
@@ -34,8 +34,8 @@
     <AvaloniaResource Include="..\DestinyLauncher\Assets\Video\reino-poster.jpg" Link="Assets\Video\reino-poster.jpg" />
     <AvaloniaResource Include="..\DestinyLauncher\Assets\News\*.jpg" Link="Assets\News\%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\DestinyLauncher\Assets\Modpacks\*.jpg" Link="Assets\Modpacks\%(Filename)%(Extension)" />
-    <AvaloniaResource Include="..\DestinyLauncher\Assets\experiment\obsidian-gold-v1\destiny-emblem.png" Link="Assets\experiment\obsidian-gold-v1\destiny-emblem.png" />
-    <AvaloniaResource Include="..\DestinyLauncher\Assets\experiment\obsidian-gold-v1\Combination-Mark-Destiny.png" Link="Assets\experiment\obsidian-gold-v1\Combination-Mark-Destiny.png" />
+    <AvaloniaResource Include="..\DestinyLauncher\Assets\Brand\destiny-emblem.png" Link="Assets\Brand\destiny-emblem.png" />
+    <AvaloniaResource Include="..\DestinyLauncher\Assets\Brand\destiny-dynasty.png" Link="Assets\Brand\destiny-dynasty.png" />
     <AvaloniaResource Include="..\DestinyLauncher\Assets\experiment\obsidian-gold-v1\obsidian-texture.png" Link="Assets\experiment\obsidian-gold-v1\obsidian-texture.png" />
     <Content Include="..\DestinyLauncher\Assets\Video\reino-rayos-v6.mp4" Link="Assets\Video\reino-rayos-v6.mp4" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

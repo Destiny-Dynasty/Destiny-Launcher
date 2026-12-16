@@ -52,7 +52,7 @@ install -m 0644 "$repo_root/DestinyLauncher.Linux/packaging/destiny-launcher.des
 install -m 0755 "$repo_root/DestinyLauncher.Linux/packaging/install-update" "$payload/opt/destiny-launcher/install-update"
 install -m 0644 "$repo_root/DestinyLauncher.Linux/packaging/com.destinydynasty.Launcher.metainfo.xml" \
   "$payload/usr/share/metainfo/com.destinydynasty.Launcher.metainfo.xml"
-install -m 0644 "$repo_root/DestinyLauncher/Assets/experiment/obsidian-gold-v1/destiny-emblem.png" \
+install -m 0644 "$repo_root/DestinyLauncher/Assets/Brand/destiny-emblem.png" \
   "$payload/usr/share/pixmaps/destiny-launcher.png"
 install -m 0644 "$repo_root/LICENSE" "$payload/usr/share/doc/destiny-launcher/copyright"
 install -m 0644 "$repo_root/THIRD_PARTY_NOTICES.md" "$payload/usr/share/doc/destiny-launcher/third-party-notices.md"

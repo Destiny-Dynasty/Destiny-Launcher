@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $workspaceRoot = Split-Path -Parent $PSScriptRoot
 
 if ([string]::IsNullOrWhiteSpace($SourcePath)) {
-    $SourcePath = Join-Path $workspaceRoot 'DestinyLauncher\Assets\experiment\obsidian-gold-v1\destiny-emblem.png'
+    $SourcePath = Join-Path $workspaceRoot 'DestinyLauncher\Assets\Brand\destiny-emblem.png'
 }
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path $workspaceRoot 'DestinyLauncher\Assets\destiny-launcher.ico'

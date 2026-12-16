@@ -37,7 +37,7 @@ if (-not $BackgroundPath) {
     $BackgroundPath = Join-Path $workspaceRoot 'DestinyLauncher\Assets\Video\reino-poster.jpg'
 }
 $artwork = Join-Path $outputPath 'artwork\setup-background.png'
-$logo = Join-Path $workspaceRoot 'DestinyLauncher\Assets\experiment\obsidian-gold-v1\Combination-Mark-Destiny.png'
+$logo = Join-Path $workspaceRoot 'DestinyLauncher\Assets\Brand\destiny-dynasty.png'
 & (Join-Path $PSScriptRoot 'Prepare-InstallerArtwork.ps1') -BackgroundPath $BackgroundPath -OutputPath $artwork -LogoPath $logo | Out-Null
 & (Join-Path $PSScriptRoot 'Package-Launcher.ps1') -PublishPath $publishPath | Out-Null
 $zipPath = Join-Path $publishPath 'DestinyLauncher-win-x64.zip'

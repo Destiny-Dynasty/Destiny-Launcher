@@ -18,7 +18,7 @@
             </LinearGradientBrush>
           </Border.Background>
         </Border>
-        <Image Source="avares://DestinyLauncher.Linux/Assets/experiment/obsidian-gold-v1/Combination-Mark-Destiny.png"
+        <Image Source="avares://DestinyLauncher.Linux/Assets/Brand/destiny-dynasty.png"
                Width="154" Height="176" Margin="16,62,16,0" VerticalAlignment="Top" Stretch="Uniform"/>
         <StackPanel Margin="24,0,20,26" VerticalAlignment="Bottom">
           <Border Width="28" Height="1" Background="#77603B" HorizontalAlignment="Left" Margin="0,0,0,16"/>

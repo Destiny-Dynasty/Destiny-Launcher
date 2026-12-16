@@ -201,7 +201,7 @@ public sealed partial class MainWindow : Window
     {
         try { HeroPosterImage.Source = LoadBitmap("Video/reino-poster.jpg"); }
         catch (Exception ex) { LogVideoError("Póster: " + ex.Message); }
-        try { _smallEmblem = LoadBitmap("experiment/obsidian-gold-v1/destiny-emblem.png", 112); TitleEmblem.Source = SidebarEmblem.Source = _smallEmblem; }
+        try { _smallEmblem = LoadBitmap("Brand/destiny-emblem.png", 112); TitleEmblem.Source = SidebarEmblem.Source = _smallEmblem; }
         catch (Exception ex) { LogVideoError("Emblema: " + ex.Message); }
         DestinyArtwork.Source = LoadBitmap("Modpacks/destiny-v1.jpg", 600);
         LiteArtwork.Source = LoadBitmap("Modpacks/lite-v1.jpg", 600);

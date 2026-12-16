@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="DestinyLauncher.SessionHistoryView">
   <UserControl.Resources>
     <BooleanToVisibilityConverter x:Key="SessionVisibility"/>
-    <BitmapImage x:Key="SessionEmblem" UriSource="/DestinyLauncher;component/Assets/experiment/obsidian-gold-v1/destiny-emblem.png"
+    <BitmapImage x:Key="SessionEmblem" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-emblem.png"
                  DecodePixelWidth="80" CacheOption="OnLoad"/>
     <LinearGradientBrush x:Key="SessionGold" StartPoint="0,0" EndPoint="0,1">
       <GradientStop Color="#FFE1A0" Offset="0"/>
