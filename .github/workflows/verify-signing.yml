@@ -1,0 +1,24 @@
+name: Verify launcher signing key
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    environment: launcher-release
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            tools/New-LauncherReleaseManifest.ps1
+            DestinyLauncher/Assets/Signing/launcher-update-public.pem
+      - name: Verify an in-memory challenge without generating release files
+        shell: pwsh
+        env:
+          UPDATE_KEY: ${{ secrets.LAUNCHER_UPDATE_PRIVATE_KEY }}
+        run: ./tools/New-LauncherReleaseManifest.ps1 -CheckKeyOnly -UseEnvironmentKey

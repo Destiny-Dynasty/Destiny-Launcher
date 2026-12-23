@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Sign')][string]$Version,
     [Parameter(Mandatory,ParameterSetName='Sign')][string]$SetupPath,
     [string]$SigningKeyPath,
+    [switch]$UseEnvironmentKey,
     [Parameter(Mandatory,ParameterSetName='Sign')][string]$OutputPath,
     [Parameter(ParameterSetName='Sign')][string[]]$Changelog = @(),
     [Parameter(ParameterSetName='Sign')][string[]]$LinuxPackagePaths = @(),
@@ -10,7 +11,9 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $SigningKeyPath) {
+if ($UseEnvironmentKey) {
+    if ($SigningKeyPath -or -not $env:UPDATE_KEY) { throw 'Se requiere una única clave de entorno.' }
+} elseif (-not $SigningKeyPath) {
     $pointer = Join-Path $root '.launcher-signing-path'
     if (-not (Test-Path -LiteralPath $pointer -PathType Leaf)) {
         throw 'Indica -SigningKeyPath o configura la ruta local en .launcher-signing-path.'
@@ -30,7 +33,12 @@ function New-VerifiedSignature([byte[]]$Content) {
     return ,$result
 }
 try {
-    $rsa.ImportFromPem([IO.File]::ReadAllText([IO.Path]::GetFullPath($SigningKeyPath)))
+    if ($UseEnvironmentKey) {
+        try { $rsa.ImportFromPem($env:UPDATE_KEY) }
+        finally { $env:UPDATE_KEY = $null }
+    } else {
+        $rsa.ImportFromPem([IO.File]::ReadAllText([IO.Path]::GetFullPath($SigningKeyPath)))
+    }
     $public.ImportFromPem([IO.File]::ReadAllText((Join-Path $root 'DestinyLauncher/Assets/Signing/launcher-update-public.pem')))
     if ([Convert]::ToBase64String($rsa.ExportSubjectPublicKeyInfo()) -cne [Convert]::ToBase64String($public.ExportSubjectPublicKeyInfo())) {
         throw 'La clave privada no corresponde a la clave pública del launcher.'

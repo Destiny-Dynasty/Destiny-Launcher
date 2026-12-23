@@ -1,0 +1,38 @@
+name: Clean launcher artifacts
+on:
+  workflow_run:
+    workflows: ['Build and test launcher', 'Prepare launcher release']
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Never check out or run code from the triggering branch in this privileged job.
+      - name: Remove transfer files and superseded manual exports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          artifacts=$(gh api --paginate "$api/artifacts?per_page=100" --jq '.artifacts[] | [.id,.name,.workflow_run.id] | @tsv')
+          while IFS=$'\t' read -r id name run; do
+            [[ "$run" =~ ^[0-9]+$ && "$id" =~ ^[0-9]+$ ]] || continue
+            case "$name" in
+              release-windows-input|release-linux-input|launcher-signing-input|installer-signing-input)
+                (( run <= SOURCE_RUN )) || continue ;;
+              launcher-linux-packages|linux-dialog-previews|linux-file-access-modal|unsigned-installer-experiment)
+                (( run < SOURCE_RUN )) || continue
+                # Keep a requested manual export until the next export of that kind.
+                awk -F '\t' -v n="$name" -v r="$SOURCE_RUN" '$2==n && $3==r {found=1} END{exit !found}' <<< "$artifacts" || continue ;;
+              *) continue ;;
+            esac
+            if [[ "$run" != "$SOURCE_RUN" ]]; then
+              [[ "$(gh api "$api/runs/$run" --jq .status)" == completed ]] || continue
+            fi
+            gh api --method DELETE "$api/artifacts/$id" --silent
+          done <<< "$artifacts"

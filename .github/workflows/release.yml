@@ -2,6 +2,10 @@ name: Prepare launcher release
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        description: 'Publicar tras aprobar y verificar los archivos. Desactivado deja un borrador'
+        type: boolean
+        default: false
       version:
         description: 'Version X.Y.Z or X.Y.Z-beta.N'
         required: true
@@ -22,13 +26,13 @@ on:
         type: boolean
         default: true
 permissions:
-  contents: write
-  actions: read
+  contents: read
 concurrency:
   group: launcher-release
   cancel-in-progress: false
 jobs:
   linux-packages:
+    if: (github.ref == 'refs/heads/main' || inputs.packages_only) && !(inputs.publish && inputs.packages_only)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -49,6 +53,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
           PREVIEW: ${{ inputs.prerelease }}
+          PACKAGES_ONLY: ${{ inputs.packages_only }}
         run: |
           if [[ "$PREVIEW" == true ]]; then
             [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || exit 1
@@ -57,18 +62,24 @@ jobs:
           fi
           bash tools/package-linux.sh linux-x64 "$RELEASE_VERSION"
           bash tools/package-linux.sh linux-arm64 "$RELEASE_VERSION"
+          # Each .run contains the entire .deb. Transfer it only once.
+          if [[ "$PACKAGES_ONLY" != true ]]; then
+            mkdir -p artifacts/embedded
+            mv artifacts/linux/*.deb artifacts/embedded/
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: launcher-linux-packages
+          retention-days: 1
+          compression-level: 0
+          name: ${{ inputs.packages_only && 'launcher-linux-packages' || 'release-linux-input' }}
           path: |
             artifacts/linux/*.deb
             artifacts/linux/*.run
           if-no-files-found: error
-  release:
-    if: ${{ !inputs.packages_only }}
+  windows-packages:
+    if: github.ref == 'refs/heads/main' && !inputs.packages_only
     needs: linux-packages
     runs-on: windows-latest
-    environment: launcher-release
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       WANT_SIGNPATH: ${{ inputs.sign_with_signpath }}
@@ -80,12 +91,10 @@ jobs:
       - name: Validate release and signing prerequisites
         shell: pwsh
         env:
-          UPDATE_KEY: ${{ secrets.LAUNCHER_UPDATE_PRIVATE_KEY }}
           SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
           SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
           if ($env:RELEASE_VERSION -cnotmatch '^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$') { throw 'Invalid version' }
-          if (-not $env:UPDATE_KEY) { throw 'LAUNCHER_UPDATE_PRIVATE_KEY is required; never publish an unauthenticated update.' }
           if ($env:WANT_SIGNPATH -eq 'true' -and (-not $env:SIGNPATH_TOKEN -or -not $env:SIGNPATH_ORG)) { throw 'SignPath is not configured.' }
       - name: Build, test and prepare signing inputs
         shell: pwsh
@@ -107,6 +116,7 @@ jobs:
         id: signing-input
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
+          retention-days: 1
           name: launcher-signing-input
           path: |
             artifacts/release/payload/DestinyLauncher.exe
@@ -140,6 +150,7 @@ jobs:
         id: installer-input
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
+          retention-days: 1
           name: installer-signing-input
           path: artifacts/release/installers/*.exe
       - name: Sign both installers
@@ -154,39 +165,81 @@ jobs:
           github-artifact-id: ${{ steps.installer-input.outputs.artifact-id }}
           output-artifact-directory: artifacts/release/installers
           wait-for-completion-timeout-in-seconds: 3600
-      - name: Download Linux packages
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Transfer only the final Windows packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: launcher-linux-packages
+          name: release-windows-input
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            artifacts/release/installers/DestinyLauncherSetup.exe
+            artifacts/release/installers/DestinyLauncherWebSetup.exe
+            artifacts/release/payload/DestinyLauncher-win-x64.zip
+
+  release:
+    name: ${{ inputs.publish && 'Firmar y publicar' || 'Firmar y preparar borrador' }} v${{ inputs.version }}
+    if: github.ref == 'refs/heads/main' && !inputs.packages_only
+    needs: [linux-packages, windows-packages]
+    runs-on: windows-latest
+    environment: launcher-release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      WANT_SIGNPATH: ${{ inputs.sign_with_signpath }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            tools/New-LauncherReleaseManifest.ps1
+            tools/Publish-VerifiedRelease.ps1
+            DestinyLauncher/Assets/Signing/launcher-update-public.pem
+            DestinyLauncher.Linux/packaging/setup.sh
+            .gitattributes
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-windows-input
+          path: artifacts/release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-linux-input
           path: artifacts/release/linux
-      - name: Authenticate release and create a draft
+      - name: Recover the original Debian packages without running either installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          line=$(awk 'END {print NR+1}' DestinyLauncher.Linux/packaging/setup.sh)
+          for arch in amd64 arm64; do
+            stem="artifacts/release/linux/destiny-launcher_${RELEASE_VERSION}_${arch}"
+            tail -n +"$line" "$stem.run" > "$stem.deb"
+            hash=$(sha256sum < "$stem.deb" | cut -d' ' -f1)
+            head -n "$((line-1))" "$stem.run" | grep -Fq "$hash"
+          done
+      - name: Sign update manifests
         shell: pwsh
         env:
           UPDATE_KEY: ${{ secrets.LAUNCHER_UPDATE_PRIVATE_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          PREVIEW: ${{ inputs.prerelease }}
           CHANGELOG: ${{ inputs.changelog }}
         run: |
           $ErrorActionPreference='Stop'
+          if (-not $env:UPDATE_KEY) { throw 'Missing environment signing key' }
           $folder="$pwd/artifacts/release/installers"
           if ($env:WANT_SIGNPATH -eq 'true') {
             Get-ChildItem "$folder/*.exe" | ForEach-Object { if((Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid'){throw "Unsigned installer: $($_.Name)"} }
           }
-          $key=Join-Path $env:RUNNER_TEMP 'destiny-update-key.pem'
-          try {
-            [IO.File]::WriteAllText($key,$env:UPDATE_KEY)
-            $notes = @($env:CHANGELOG -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-            $linuxPackages = @(Get-ChildItem 'artifacts/release/linux/*.deb')
-            if ($linuxPackages.Count -ne 2) { throw 'Both Linux architectures are required.' }
-            ./tools/New-LauncherReleaseManifest.ps1 -Version $env:RELEASE_VERSION -SetupPath "$folder/DestinyLauncherSetup.exe" -SigningKeyPath $key -OutputPath $folder -Changelog $notes -LinuxPackagePaths $linuxPackages.FullName
-          } finally { if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Force} }
-          $assistants = @(Get-ChildItem 'artifacts/release/linux/*.run')
-          if ($assistants.Count -ne 2) { throw 'Both Linux setup assistants are required.' }
-          $files=$assistants + @(Get-ChildItem "$folder/*.exe", "$folder/launcher-update*.json", "$folder/launcher-update*.sig", 'artifacts/release/linux/*.deb') + @(Get-Item artifacts/release/payload/DestinyLauncher-win-x64.zip)
-          $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content "$folder/SHA256SUMS.txt"
-          $releaseArgs=@('release','create',"v$env:RELEASE_VERSION",'--repo','Destiny-Dynasty/Destiny-Launcher','--target',$env:GITHUB_SHA,'--draft','--title',"Destiny Launcher $env:RELEASE_VERSION",'--generate-notes')
-          if($env:PREVIEW -eq 'true'){$releaseArgs+='--prerelease'}
-          $releaseArgs += $files.FullName
-          $releaseArgs += "$folder/SHA256SUMS.txt"
-          gh @releaseArgs
-          if($LASTEXITCODE){exit $LASTEXITCODE}
+          $notes = @($env:CHANGELOG -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          $linuxPackages = @(Get-ChildItem 'artifacts/release/linux/*.deb')
+          if ($linuxPackages.Count -ne 2) { throw 'Both Linux architectures are required.' }
+          ./tools/New-LauncherReleaseManifest.ps1 -Version $env:RELEASE_VERSION -SetupPath "$folder/DestinyLauncherSetup.exe" -UseEnvironmentKey -OutputPath $folder -Changelog $notes -LinuxPackagePaths $linuxPackages.FullName
+      - name: Verify draft assets before publishing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ inputs.prerelease }}
+          PUBLISH: ${{ inputs.publish }}
+          CHANGELOG: ${{ inputs.changelog }}
+        run: ./tools/Publish-VerifiedRelease.ps1

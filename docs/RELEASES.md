@@ -36,12 +36,34 @@ En Ajustes → Juego, «Recibir versiones beta del launcher» está desactivado 
 
 Para preparar una beta futura en Prepare launcher release, indica por ejemplo `2.1.0-beta.1` y activa `prerelease`. Para la estable indica `2.1.0` y desactiva `prerelease`. El flujo prepara un borrador. Publica cada compilación con su propia etiqueta y su propio manifiesto firmado. La versión interna de Debian usa `2.1.0~beta.1` para que APT acepte la transición a `2.1.0`. Los archivos, la interfaz, la etiqueta y el manifiesto siguen usando el guion.
 
+### Firma y publicación desde Actions
+
+En **Prepare launcher release**, selecciona `main`, introduce la versión y marca
+`prerelease` únicamente si lleva el sufijo `-beta.N`. Deja `publish` desactivado
+para revisar el borrador en GitHub o actívalo para publicar tras verificar los 14
+archivos. El modo `packages_only` genera solo los paquetes Linux y no se combina
+con `publish`. SignPath es opcional e independiente de la firma del actualizador.
+
+Antes de aprobar el entorno `launcher-release`, revisa el commit, el número de
+versión y si el trabajo indica que se va a publicar. El trabajo protegido recibe
+`LAUNCHER_UPDATE_PRIVATE_KEY` solo en el paso de firma y no ejecuta los instaladores.
+**Verify launcher signing key** comprueba la correspondencia con la clave pública
+mediante un reto en memoria, sin publicar nada. La clave de Actions no sustituye
+a la copia de seguridad externa.
+
+Las pruebas normales no suben archivos. Para descargar capturas o instaladores
+de prueba, selecciona `keep_previews` al ejecutar **Build and test launcher**
+manualmente. Al terminar se eliminan los archivos intermedios de publicación y
+las exportaciones manuales anteriores del mismo tipo. Todos los artefactos
+tienen un día de retención como respaldo. Las descargas de Releases son independientes.
+Si el trabajo de firma queda pendiente más de un día, vuelve a ejecutar el flujo completo.
+
 ### Firma local de las actualizaciones
 
 La 1.3.0 se firmó localmente. Para repetir el proceso con PowerShell 7, guarda
 solo la ruta absoluta del PEM privado en `.launcher-signing-path`, en la raíz
 del proyecto. Git ignora ese archivo. También puedes indicar `-SigningKeyPath`
-explícitamente, como hace el flujo de GitHub Actions. Mantén el PEM fuera del
+explícitamente. Mantén el PEM fuera del
 repositorio y de las carpetas de publicación.
 
 Comprueba la clave antes de generar los paquetes desde una copia de confianza
