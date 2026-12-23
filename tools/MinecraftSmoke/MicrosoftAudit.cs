@@ -74,6 +74,13 @@ internal static class MicrosoftAudit
         Check(MicrosoftWebUi.IsCallback(new Uri("https://login.live.com/oauth20_desktop.srf?code=fixture"))
             && !MicrosoftWebUi.IsCallback(new Uri("https://login.live.com.evil.invalid/oauth20_desktop.srf?code=fixture"))
             && !MicrosoftWebUi.IsCallback(new Uri("http://login.live.com/oauth20_desktop.srf?code=fixture")), "OAuth callback rejects lookalike hosts and HTTP");
+        using var stop = new CancellationTokenSource();
+        await Rejected<OperationCanceledException>(() => denied.SignInWithBrowserAsync(_ => stop.Cancel(), null, stop.Token), "Browser cancellation ignored");
+        Check(denied.Profiles().Count == 0, "Canceling device approval saves no account");
+        string? code = null;
+        var browserSession = await denied.SignInWithBrowserAsync(value => code = value, null, CancellationToken.None);
+        Check(code == "TEST1234" && handler.Polls == 2 && browserSession.UUID == AuthHandler.Uuid, "Browser login waits for approval and validates the Minecraft profile");
+        Check((await denied.RefreshAsync(AuthHandler.Uuid, null, CancellationToken.None)).UUID == browserSession.UUID, "Browser account refreshes silently");
         var deferredPath = Path.Combine(paths.Root, "deferred.bin"); var deferred = new ProtectedMicrosoftStorage(deferredPath);
         deferred.Write(JsonNode.Parse("{\"fixture\":\"token\"}")!, null);
         Check(!File.Exists(deferredPath), "SDK account writes are staged until verification commits");
@@ -92,7 +99,7 @@ internal static class MicrosoftAudit
     private sealed class AuthHandler : HttpMessageHandler
     {
         internal const string Uuid = "1234567890abcdef1234567890abcdef";
-        internal int SisuCalls, ProfileCalls, OwnershipCalls, RefreshCalls;
+        internal int Polls, SisuCalls, ProfileCalls, OwnershipCalls, RefreshCalls;
         internal string? SisuClient, RelyingParty;
         internal bool NoLicense, DenyMinecraft;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
@@ -104,7 +111,11 @@ internal static class MicrosoftAudit
             {
                 var input = await request.Content!.ReadAsStringAsync(cancel);
                 if (input.Contains("grant_type=refresh_token")) RefreshCalls++;
-                body = new { access_token = "fixture-oauth-access", refresh_token = "M.R3_BAY.fixture-refresh", expires_in = 3600, token_type = "bearer", scope = "service::user.auth.xboxlive.com::MBI_SSL" };
+                if (uri.AbsolutePath == "/oauth20_connect.srf")
+                    body = new { user_code = "TEST1234", device_code = "fixture-private", verification_uri = "https://www.microsoft.com/link", interval = 1, expires_in = 60 };
+                else if (input.Contains("device_code=fixture-private") && ++Polls == 1)
+                    return new(HttpStatusCode.BadRequest) { Content = new StringContent(JsonSerializer.Serialize(new { error = "authorization_pending" })) };
+                else body = new { access_token = "fixture-oauth-access", refresh_token = "M.R3_BAY.fixture-refresh", expires_in = 3600, token_type = "bearer", scope = "service::user.auth.xboxlive.com::MBI_SSL" };
             }
             else if (uri.Host == "device.auth.xboxlive.com" || uri.Host == "xsts.auth.xboxlive.com") body = token;
             else if (uri.Host == "sisu.xboxlive.com")

@@ -16,10 +16,10 @@ public sealed partial class MainWindow
         return ShowOwnedDialogAsync(dialog);
     }
 
-    private async Task CheckLauncherUpdateAsync()
+    private bool _checkingLauncher;
+    private async Task CheckLauncherUpdateAsync(bool manual = false)
     {
-        if (App.IsLocalTestBuild) return;
-        if (!OperatingSystem.IsLinux() || AppContext.BaseDirectory.TrimEnd('/') != LinuxUpdateInstaller.PackageDirectory) return;
+        if (App.IsLocalTestBuild || !LinuxUpdateInstaller.IsPackage || _checkingLauncher) return;
         var platform = RuntimeInformation.ProcessArchitecture switch
         {
             Architecture.X64 => "linux-x64",
@@ -27,20 +27,30 @@ public sealed partial class MainWindow
             _ => null
         };
         if (platform is null) return;
+        _checkingLauncher = true;
         try
         {
             using var updater = new LauncherUpdateService(_launcher.Paths, new HttpClient(), LauncherUpdateService.PublicKey(),
-                typeof(MainWindow).Assembly.GetName().Version!, Environment.ProcessPath!, platform);
-            var release = await updater.CheckAsync(_uiLifetime.Token);
-            if (release is null || _uiLifetime.IsCancellationRequested) return;
-            // Avoid interrupting a game, settings edit or another dialog. The next launch retries.
-            if (_isBusy || _activeDialog is not null || _page == "settings") return;
+                LauncherVersion.Installed.Number, Environment.ProcessPath!, platform, LauncherVersion.Installed.Beta);
+            var beta = _launcher.Settings.BetaUpdates;
+            var release = await updater.CheckAsync(_uiLifetime.Token, beta);
+            if (_uiLifetime.IsCancellationRequested) return;
+            if (release is null)
+            {
+                if (manual) SetStatus("El launcher está actualizado", $"Tienes la versión {updater.CurrentVersion}.");
+                return;
+            }
+            // Keep a verified offer while the user edits settings, plays or finishes a dialog.
+            while (_isBusy || _activeDialog is not null || _page == "settings" || !IsActive ||
+                WindowFrame.Opacity < .99 || ProfileButton.ContextMenu?.IsOpen == true || GameOptionsButton.ContextMenu?.IsOpen == true)
+                await Task.Delay(500, _uiLifetime.Token);
+            _uiLifetime.Token.ThrowIfCancellationRequested();
+            if (beta != _launcher.Settings.BetaUpdates) return;
             var log = new AppLogger(_launcher.Paths);
-            var dialog = new UpdateWindow(updater.CurrentVersion, release,
+            var dialog = new UpdateWindow(updater.CurrentVersion.Number, release,
                 (progress, token) => updater.DownloadAsync(release, progress, token),
                 package => LinuxUpdateInstaller.InstallAsync(package, release, log),
-                LinuxUpdateInstaller.Restart);
-            _activeDialog = dialog;
+                LinuxUpdateInstaller.Restart, updater.CurrentVersion.Beta);
             await ShowOwnedDialogAsync(dialog);
             if (dialog.Restarted) Close();
         }
@@ -50,5 +60,6 @@ public sealed partial class MainWindow
             if (!_uiLifetime.IsCancellationRequested)
                 SetStatus("No se pudo comprobar o descargar la actualización", ex.Message, true);
         }
+        finally { _checkingLauncher = false; }
     }
 }

@@ -259,6 +259,8 @@ public sealed class GitHubPackUpdater
         var oldState = ReadState(oldStatePath, pack.Slug);
         var oldManaged = (oldState?.Files ?? []).Select(x => NormalizePath(x.Path)).ToHashSet(FileSystemPathPolicy.Comparer);
         var keepBackups = false;
+        var verified = new List<(string staged, string cache, long size)>();
+        var cacheDirectory = Path.Combine(_paths.Temp, "verified-mods");
 
         try
         {
@@ -271,6 +273,7 @@ public sealed class GitHubPackUpdater
             foreach (var file in update.ChangedFiles)
             {
                 token.ThrowIfCancellationRequested();
+                await LaunchControl.CheckpointAsync(progress, token);
                 ValidateFile(file);
                 progress?.Report(($"{downloadLabel} · {downloadedBytes}/{totalDownloadBytes} bytes", .4 + .48 * downloadNumber / Math.Max(1, update.ChangedFiles.Count)));
                 var target = Target(NormalizePath(file.Path));
@@ -279,6 +282,20 @@ public sealed class GitHubPackUpdater
 
                 var staged = SafeTargetPath(downloads, NormalizePath(file.Path));
                 Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
+                var cache = Path.Combine(cacheDirectory, file.Sha256.ToLowerInvariant());
+                if (File.Exists(cache))
+                {
+                    InstallationDataService.RejectLinks(cache);
+                    if (new FileInfo(cache).Length == file.Size && (await HashFileAsync(cache, token)).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Move(cache, staged);
+                        verified.Add((staged, cache, file.Size));
+                        downloadedBytes += file.Size;
+                        downloadNumber++;
+                        continue;
+                    }
+                    File.Delete(cache);
+                }
                 using var response = await _http.GetAsync(new Uri(file.Url), HttpCompletionOption.ResponseHeadersRead, token);
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength is long contentLength && contentLength != file.Size)
@@ -293,6 +310,7 @@ public sealed class GitHubPackUpdater
                     int count;
                     while ((count = await input.ReadAsync(buffer, token)) > 0)
                     {
+                        await LaunchControl.CheckpointAsync(progress, token);
                         received += count;
                         if (received > file.Size)
                             throw new InvalidDataException($"La descarga de «{file.Path}» supera el tamaño declarado en el manifiesto.");
@@ -310,11 +328,14 @@ public sealed class GitHubPackUpdater
                         throw new InvalidDataException($"No coincide el tamaño o SHA-256 del archivo «{file.Path}».");
                 }
 
+                verified.Add((staged, cache, file.Size));
                 downloadNumber++;
                 downloadedBytes += file.Size;
                 progress?.Report(($"{downloadLabel} · {downloadedBytes}/{totalDownloadBytes} bytes", .4 + .48 * downloadNumber / Math.Max(1, update.ChangedFiles.Count)));
             }
 
+            await LaunchControl.CheckpointAsync(progress, token);
+            progress?.Report(("Aplicando archivos del modpack", .89));
             var changedPaths = update.ChangedFiles.Select(f => NormalizePath(f.Path)).ToHashSet(FileSystemPathPolicy.Comparer);
             var affected = update.Manifest.Files.Select(x => NormalizePath(x.Path)).Where(changedPaths.Contains)
                 .Concat(update.RemovedFiles).Distinct(FileSystemPathPolicy.Comparer).ToArray();
@@ -337,6 +358,7 @@ public sealed class GitHubPackUpdater
 
                 foreach (var file in update.ChangedFiles)
                 {
+                    token.ThrowIfCancellationRequested();
                     var relative = NormalizePath(file.Path);
                     var target = Target(relative);
                     var staged = SafeTargetPath(downloads, relative);
@@ -346,6 +368,7 @@ public sealed class GitHubPackUpdater
 
                 foreach (var relative in update.RemovedFiles)
                 {
+                    token.ThrowIfCancellationRequested();
                     var target = Target(relative);
                     if (File.Exists(target)) File.Delete(target);
                 }
@@ -368,6 +391,7 @@ public sealed class GitHubPackUpdater
                 };
                 var newStatePath = Path.Combine(workspace, StateFileName);
                 await File.WriteAllTextAsync(newStatePath, JsonSerializer.Serialize(nextState, _json), token);
+                token.ThrowIfCancellationRequested();
                 File.Copy(newStatePath, oldStatePath + ".next", true);
                 File.Move(oldStatePath + ".next", oldStatePath, true);
             }
@@ -398,6 +422,21 @@ public sealed class GitHubPackUpdater
             // The file transaction is committed; notification/log failures cannot roll it back.
             progress?.Report(($"Modpack actualizado · {update.Manifest.Version}", 1));
             _log.Info($"Manifest applied: {pack.Slug} {update.Manifest.Version}; downloaded={update.ChangedFiles.Count}, removed={update.RemovedFiles.Count}");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Only completed, verified staging files are eligible. Backups and live files never enter the cache.
+            if (verified.Count > 0 && progress is LaunchControl control && await control.KeepAsync(verified.Sum(item => item.size)))
+            {
+                InstallationDataService.RejectLinks(cacheDirectory);
+                Directory.CreateDirectory(cacheDirectory);
+                foreach (var item in verified)
+                {
+                    InstallationDataService.RejectLinks(item.cache);
+                    if (!File.Exists(item.cache)) File.Move(item.staged, item.cache);
+                }
+            }
+            throw;
         }
         catch (Exception ex)
         {

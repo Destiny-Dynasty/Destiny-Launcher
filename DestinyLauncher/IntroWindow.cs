@@ -16,12 +16,15 @@ internal sealed class IntroWindow : Window
     internal const int FrameCount = IntroFrameBuffer<BitmapSource>.FrameCount;
     internal const double FramesPerSecond = IntroFrameBuffer<BitmapSource>.FramesPerSecond;
     private readonly Image _image;
+    private System.Media.SoundPlayer? _cue;
+    internal bool CueStarted { get; private set; }
     private BitmapSource[] _frames;
     private IntroFrameBuffer<BitmapSource>? _streamFrames;
     private readonly Stopwatch _clock = new();
-    private readonly TaskCompletionSource<bool> _completion = new();
+    private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _frame = -1;
     private readonly List<double> _sourceChanges = new(FrameCount);
+    private bool _completedNaturally;
     internal bool IsPlaying { get; private set; }
 
     internal IntroWindow(BitmapSource[] frames)
@@ -41,7 +44,7 @@ internal sealed class IntroWindow : Window
         ContentRendered += StartPlayback;
         MouseLeftButtonDown += (_, _) => Finish(true);
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Finish(true); } };
-        Closed += (_, _) => { Finish(false); _image.Source = null; _frames = []; _streamFrames?.Dispose(); _streamFrames = null; Content = null; };
+        Closed += (_, _) => { StopCue(); Finish(false); _image.Source = null; _frames = []; _streamFrames?.Dispose(); _streamFrames = null; Content = null; };
     }
 
     internal static async Task<IntroWindow> CreateAsync()
@@ -81,8 +84,37 @@ internal sealed class IntroWindow : Window
         return frames;
     });
 
-    internal Task<bool> PlayAsync()
+    // Prepare the embedded cue before the first frame, only when sound is enabled.
+    private void PrepareCue()
     {
+        var source = typeof(IntroWindow).Assembly.GetManifestResourceStream("DestinyLauncher.Intro.Destello.wav");
+        if (source is null) return;
+        try
+        {
+            _cue = new System.Media.SoundPlayer(source);
+            _cue.Load();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"Audio de Aurora omitido: {ex.Message}");
+            source.Dispose();
+            _cue?.Dispose();
+            _cue = null;
+        }
+    }
+
+    private void StopCue()
+    {
+        if (_cue is null) return;
+        if (CueStarted) _cue.Stop();
+        _cue.Stream?.Dispose();
+        _cue.Dispose();
+        _cue = null;
+    }
+
+    internal Task<bool> PlayAsync(bool soundEnabled = true)
+    {
+        if (soundEnabled) PrepareCue();
         Show();
         return _completion.Task;
     }
@@ -92,6 +124,11 @@ internal sealed class IntroWindow : Window
         if (_completion.Task.IsCompleted || IsPlaying) return;
         IsPlaying = true;
         _sourceChanges.Add(0);
+        if (_cue is not null)
+        {
+            try { _cue.Play(); CueStarted = true; }
+            catch (Exception ex) { Trace.WriteLine($"Audio de Aurora omitido: {ex.Message}"); }
+        }
         _clock.Start();
         CompositionTarget.Rendering += RenderFrame;
     }
@@ -100,7 +137,7 @@ internal sealed class IntroWindow : Window
     {
         var elapsed = _clock.Elapsed.TotalSeconds;
         var index = (int)(elapsed * FramesPerSecond);
-        if (index >= (_streamFrames is not null ? FrameCount : _frames.Length)) { Finish(true); return; }
+        if (index >= (_streamFrames is not null ? FrameCount : _frames.Length)) { _completedNaturally = true; Finish(true); return; }
         if (_streamFrames is not null)
         {
             var previous = _streamFrames.Current;
@@ -114,6 +151,83 @@ internal sealed class IntroWindow : Window
         _image.Source = _frames[index];
     }
 
+    internal async Task RevealAsync(Window launcher)
+    {
+        // Skipping the intro should also skip the handoff.
+        if (!_completedNaturally || !IsVisible || !SystemParameters.ClientAreaAnimation)
+        {
+            launcher.Show();
+            return;
+        }
+
+        // The main HWND stays hidden and hardware accelerated. Paint its prepared
+        // visual tree into the already transparent splash until the handoff.
+        var layer = new Border { Background = new VisualBrush((Visual)launcher.Content)
+            { Stretch = Stretch.Fill, AutoLayoutContent = false }, Opacity = 0 };
+        var shrink = new ScaleTransform();
+        _image.RenderTransformOrigin = new Point(.5, .5);
+        _image.RenderTransform = shrink;
+        _image.Width = _image.Height = ActualWidth;
+        Left += (ActualWidth - launcher.Width) / 2;
+        Top += (ActualHeight - launcher.Height) / 2;
+        Width = launcher.Width;
+        Height = launcher.Height;
+        Content = null;
+        var stage = new Grid();
+        stage.Children.Add(layer);
+        stage.Children.Add(_image);
+        Content = stage;
+        UpdateLayout();
+        var clock = new Stopwatch();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Render(object? sender, EventArgs args)
+        {
+            if (!clock.IsRunning) clock.Start();
+            var elapsed = clock.Elapsed.TotalMilliseconds;
+            var state = IntroTiming.Reveal(elapsed);
+            layer.Opacity = state.Window;
+            _image.Opacity = state.Emblem;
+            shrink.ScaleX = shrink.ScaleY = state.Scale;
+            if (elapsed >= IntroTiming.RevealMilliseconds) done.TrySetResult();
+        }
+        void End(object? sender, EventArgs args) => done.TrySetResult();
+        Closed += End;
+        CompositionTarget.Rendering += Render;
+        try
+        {
+            // Rendering may stop when the desktop is locked or the window is minimized.
+            await Task.WhenAny(done.Task, Task.Delay(750));
+        }
+        finally
+        {
+            CompositionTarget.Rendering -= Render;
+            Closed -= End;
+            layer.Opacity = 1;
+            _image.Opacity = 0;
+        }
+        if (!IsVisible) return;
+        if (launcher.WindowStartupLocation == WindowStartupLocation.CenterScreen && double.IsFinite(Left) && double.IsFinite(Top))
+        {
+            launcher.WindowStartupLocation = WindowStartupLocation.Manual;
+            launcher.Left = Left;
+            launcher.Top = Top;
+        }
+        // Keep the filled splash above the native window until its first paint.
+        // Loaded can run while the compositor still has an empty surface.
+        Owner = launcher;
+        IsHitTestVisible = false;
+        var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Painted(object? sender, EventArgs args) => painted.TrySetResult();
+        launcher.ContentRendered += Painted;
+        try
+        {
+            launcher.Show();
+            await Task.WhenAny(painted.Task, Task.Delay(500));
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+        finally { launcher.ContentRendered -= Painted; }
+    }
+
     internal string PlaybackSummary()
     {
         var gaps = _sourceChanges.Zip(_sourceChanges.Skip(1), (a, b) => b - a);
@@ -122,6 +236,7 @@ internal sealed class IntroWindow : Window
 
     private void Finish(bool proceed)
     {
+        if (!_completedNaturally) StopCue();
         CompositionTarget.Rendering -= RenderFrame;
         _clock.Stop();
         IsPlaying = false;

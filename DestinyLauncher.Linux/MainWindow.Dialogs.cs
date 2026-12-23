@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private async Task<bool> ConfirmDiscardSettingsAsync()
     {
         var body = new StackPanel { Margin = new Thickness(24, 22, 24, 24) };
-        body.Children.Add(new TextBlock { Text = "Tienes cambios en los ajustes. Puedes seguir editándolos o descartarlos.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#B3AC9E") });
+        body.Children.Add(new TextBlock { Text = "Tienes cambios en los ajustes. Puedes seguir editándolos o descartarlos.", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#BDC2CD") });
         var dialog = CreateDialog("Cambios sin guardar", body, 470, 230);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10, Margin = new Thickness(0, 24, 0, 0) };
         var accepted = false;
@@ -27,28 +27,34 @@ public sealed partial class MainWindow
     }
     private async Task ShowProfileDialogAsync()
     {
-        var body = new StackPanel { Margin = new Thickness(24, 20, 24, 24) };
-        body.Children.Add(new TextBlock { Text = "Nombre de jugador", FontSize = 13, Margin = new Thickness(0, 0, 0, 8) });
-        var input = new TextBox { Text = _launcher.Settings.PlayerName, MaxLength = 16, FontSize = 15 };
-        body.Children.Add(input);
-        var validation = new TextBlock { FontSize = 11, Margin = new Thickness(0, 8, 0, 0), Foreground = Brush("#E0A396"), TextWrapping = TextWrapping.Wrap, IsVisible = false };
-        body.Children.Add(validation);
-        var dialog = CreateDialog("Tu perfil", body, 450, 350);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10, Margin = new Thickness(0, 24, 0, 0) };
-        var cancel = DialogButton("Cancelar"); cancel.Click += (_, _) => dialog.Close();
-        var save = DialogButton("Guardar nombre", true);
-        save.IsEnabled = LauncherConfig.ValidPlayerName(input.Text ?? "");
-        var originalName = input.Text ?? "";
-        var edited = false;
-        input.TextChanged += (_, _) =>
+        var editor = new ProfileEditor();
+        var input = editor.NameInput;
+        var originalName = _launcher.Settings.PlayerName ?? "";
+        editor.Landscape.Background = new ImageBrush { Source = HeroPosterImage.Source as IImageBrushSource, Stretch = Stretch.UniformToFill };
+        editor.Symbol.Content = MicrosoftSymbol(18);
+        editor.ProviderText.Text = string.IsNullOrEmpty(_launcher.Settings.MicrosoftAccountId)
+            ? "Iniciar sesión con Microsoft" : "Cerrar sesión de Microsoft";
+        input.Text = originalName;
+        var save = editor.Save;
+        void Refresh(bool editing)
         {
-            if (!edited && input.Text == originalName) return;
-            edited = true;
-            var valid = LauncherConfig.ValidPlayerName((input.Text ?? "").Trim());
-            save.IsEnabled = valid; validation.IsVisible = !valid;
-            validation.Text = "Usa de 3 a 16 letras, números o guiones bajos, sin espacios.";
-            input.BorderBrush = Brush(valid ? "#35332C" : "#E0A396");
-        };
+            var preview = new ProfilePreview(input.Text ?? "", originalName, editing);
+            save.IsEnabled = preview.Valid;
+            editor.Count.Text = $"{preview.Input.Length} / {input.MaxLength}";
+            editor.PreviewName.Text = preview.DisplayName;
+            editor.Portrait.Source = preview.ShowPortrait ? PlayerHead.Source : null;
+            editor.Initial.Text = editor.Portrait.Source != null ? "" : preview.Initial;
+            editor.Hint.Text = preview.Hint;
+            editor.Hint.Foreground = Brush(preview.Error ? "#E0A396" : "#BDC2CD");
+        }
+        Refresh(false);
+        input.TextChanged += (_, _) => Refresh(input.Text != originalName);
+        var body = new ScrollViewer { Content = editor, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var dialog = CreateDialog("Tu perfil", body, 460, 420, ProfilePreview.Glyph);
+        dialog.SizeToContent = SizeToContent.Height;
+        if (Screens.ScreenFromWindow(this) is { } screen)
+            dialog.MaxHeight = screen.WorkingArea.Height / screen.Scaling - 24;
+        editor.Cancel.Click += (_, _) => dialog.Close();
         save.Click += (_, _) =>
         {
             var name = (input.Text ?? "").Trim();
@@ -56,11 +62,7 @@ public sealed partial class MainWindow
             _launcher.Settings.PlayerName = name; _launcher.SaveSettings(); RefreshProfile(); dialog.Close();
         };
         input.KeyDown += (_, e) => { if (e.Key == Key.Enter && save.IsEnabled) { save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); e.Handled = true; } };
-        actions.Children.Add(cancel); actions.Children.Add(save); body.Children.Add(actions);
-        var microsoft = DialogButton(string.IsNullOrEmpty(_launcher.Settings.MicrosoftAccountId) ? "Iniciar sesión con Microsoft" : "Cerrar sesión de Microsoft");
-        microsoft.Margin = new Thickness(0, 18, 0, 0); microsoft.HorizontalAlignment = HorizontalAlignment.Stretch;
-        microsoft.Click += async (_, _) => { dialog.Close(); await SignInMicrosoftAsync(); };
-        body.Children.Add(microsoft);
+        editor.Microsoft.Click += async (_, _) => { dialog.Close(); await SignInMicrosoftAsync(); };
         dialog.Opened += (_, _) => { input.Focus(); input.SelectAll(); };
         await ShowOwnedDialogAsync(dialog);
     }
@@ -84,22 +86,24 @@ public sealed partial class MainWindow
     }
     private void GameOptions_Click(object? sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { Width = 300, Placement = PlacementMode.Top, HorizontalOffset = -252 };
+        var menu = new ContextMenu { Width = 300, Placement = PlacementMode.Top, HorizontalOffset = -244 };
         void Add(string label, Action action, bool enabled = true)
         {
             var item = new MenuItem { Header = label, IsEnabled = enabled && !_isBusy };
             item.Click += (_, _) => action(); menu.Items.Add(item);
         }
         Add("Ajustes del juego", () => ShowPage("settings"));
-        Add("Tiempo de juego e historial", () => _ = ShowSessionsAsync());
         Add("Crear acceso directo en el escritorio", CreateDesktopShortcut);
         Add("Ver capturas", () => { var path = Path.Combine(_launcher.Paths.GameDirectory, "screenshots"); Directory.CreateDirectory(path); OpenPath(path); }, Directory.Exists(_launcher.Paths.GameDirectory));
-        Add("Buscar actualizaciones", () => _ = RefreshCatalogAsync());
+        Add("Comprobar versión del modpack", () => _ = RefreshCatalogAsync());
         menu.Items.Add(new Separator { Margin = new Thickness(8, 4) });
         Add("Reparar modpack", () => _ = ShowRepairAsync(), Directory.Exists(InstancePath()));
         var profileConfig = _launcher.Paths.ProfileConfigDirectory(_launcher.Settings.SelectedEdition switch
         { PackEdition.DestinyLite => "destiny-lite", PackEdition.DestinyStaff => "destiny-staff", _ => "destiny" });
         Add("Abrir configuración de este perfil", () => OpenPath(profileConfig), Directory.Exists(profileConfig));
+        Add("Tiempo de juego e historial", () => _ = ShowSessionsAsync());
+        if (LinuxUpdateInstaller.IsPackage && !App.IsLocalTestBuild)
+            Add("Buscar actualización del launcher", () => _ = CheckLauncherUpdateAsync(manual: true), !_checkingLauncher);
         GameOptionsButton.ContextMenu = menu; menu.Open(GameOptionsButton);
     }
     private async Task ShowRepairAsync()
@@ -115,9 +119,9 @@ public sealed partial class MainWindow
         {
             dialog.Close(); SetBusy(true, "Comprobando archivos");
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_uiLifetime.Token);
-            _packCancellation = cancellation; CancelDownloadButton.IsEnabled = true;
-            try { await _launcher.RepairPackAsync(_launcher.Settings.SelectedEdition, remove.IsChecked == true, new Progress<(string status, double value)>(SetDownloadProgress), cancellation.Token); SetStatus("Modpack reparado", ""); }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested && !_uiLifetime.IsCancellationRequested) { SetStatus("Descarga cancelada", "Puedes volver a intentarlo cuando quieras."); }
+            var progress = BeginControl(cancellation);
+            try { await _launcher.RepairPackAsync(_launcher.Settings.SelectedEdition, remove.IsChecked == true, progress, cancellation.Token); SetStatus("Modpack reparado", ""); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested && !_uiLifetime.IsCancellationRequested) { SetStatus("Reparación cancelada", "Puedes volver a intentarlo cuando quieras."); }
             catch (Exception ex) { SetStatus("No se pudo reparar el modpack", ex.Message, true); }
             finally { _packCancellation = null; if (!_uiLifetime.IsCancellationRequested) { SetBusy(false); UpdateVersions(); } }
         };
@@ -147,14 +151,69 @@ public sealed partial class MainWindow
     }
     private async void InstallationOptions_Click(object? sender, RoutedEventArgs e)
     {
-        if (_discord.HasCredentialMarker)
-        {
-            await RefreshDiscordAsync();
-            await InformAsync("Más opciones", _launcher.StaffAllowed ? "Tu cuenta tiene acceso a Destiny Staff." : "Tu cuenta de Discord no tiene acceso a más modpacks.");
-            return;
-        }
-        if (await ConfirmAsync("Más opciones", "Inicia sesión con Discord para acceder a más opciones.", "Vincular Discord", "Cancelar")) await ManageDiscordAsync();
+        if (_isBusy || _checkingCatalog || _activeDialog is not null) return;
+        if (_discord.HasCredentialMarker) await RefreshDiscordAsync();
+        if (_uiLifetime.IsCancellationRequested || _activeDialog is not null) return;
+        await ShowDiscordAccessAsync();
     }
+
+    private async Task ShowDiscordAccessAsync()
+    {
+        var linked = _discord.HasCredentialMarker;
+        var access = _discord.Access;
+        var body = new Grid { RowDefinitions = new RowDefinitions("100,Auto,*,Auto"), Margin = new Thickness(24, 18, 24, 23) };
+        var labels = new StackPanel { Margin = new Thickness(20, 0), VerticalAlignment = VerticalAlignment.Center, Spacing = 5 };
+        labels.Children.Add(new TextBlock { Text = "COMUNIDAD", FontSize = 11, Foreground = GoldLetter });
+        labels.Children.Add(new TextBlock { Text = "Destiny Dynasty", FontFamily = new FontFamily("Georgia, Liberation Serif, DejaVu Serif"), FontSize = 25 });
+        body.Children.Add(new Border
+        {
+            Background = new ImageBrush { Source = DestinyArtwork.Source as IImageBrushSource, Stretch = Stretch.UniformToFill },
+            CornerRadius = new CornerRadius(10),
+            Child = new Border
+            {
+                CornerRadius = new CornerRadius(10), Child = labels,
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                    GradientStops = [new GradientStop(Color.Parse("#F50D111A"), 0), new GradientStop(Color.Parse("#B00C0F15"), .42), new GradientStop(Colors.Transparent, 1)]
+                }
+            }
+        });
+        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 20, 0, 6) };
+        heading.Children.Add(new Avalonia.Controls.Shapes.Path { Data = LinuxIconGlyphs.Discord, Fill = Brush("#B7BFFF"), Width = 20, Height = 17, Stretch = Stretch.Uniform });
+        heading.Children.Add(new TextBlock { Text = access?.Username ?? (linked ? "Sesión sin verificar" : "Vincula tu cuenta"), FontWeight = FontWeight.SemiBold, FontSize = 15, MaxWidth = 400, TextTrimming = TextTrimming.CharacterEllipsis });
+        Grid.SetRow(heading, 1);
+        body.Children.Add(heading);
+        var message = new TextBlock
+        {
+            Text = _launcher.StaffAllowed && access?.Staff == true ? "Tienes acceso a Destiny Staff. Ya puedes elegir esta edición desde Instalación."
+                : access is not null ? "Tu cuenta de Discord está vinculada. Puedes gestionar la vinculación desde Ajustes."
+                : linked ? "No hemos podido verificar tu sesión de Discord. Comprueba tu conexión y vuelve a intentarlo."
+                : "Inicia sesión con Discord para acceder a más opciones. La vinculación se completa en tu navegador.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brush("#BDC2CD"), LineHeight = 20
+        };
+        Grid.SetRow(message, 2);
+        body.Children.Add(message);
+        var dialog = CreateDialog("Acceso con Discord", body, 488, 342,
+            "M12 2L22 6V12Q22 19 12 23Q2 19 2 12V6Z M8 12L11 15L16 9");
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
+        Grid.SetRow(actions, 3);
+        body.Children.Add(actions);
+        var dismiss = DialogButton(linked ? "Cerrar" : "Cancelar");
+        dismiss.Click += (_, _) => dialog.Close();
+        actions.Children.Add(dismiss);
+        var proceed = false;
+        var action = DialogButton(!linked ? "Vincular Discord" : access is null ? "Reintentar" : "Ir a ajustes", true);
+        action.MinWidth = 148;
+        action.Click += (_, _) => { proceed = true; dialog.Close(); };
+        actions.Children.Add(action);
+        await ShowOwnedDialogAsync(dialog);
+        if (!proceed) return;
+        if (!linked) await ManageDiscordAsync();
+        else if (access is null) InstallationOptions_Click(null, new RoutedEventArgs());
+        else { ShowPage("settings"); SelectSettingsTab("Accounts"); }
+    }
+
     private async void DiscordSettings_Click(object? sender, RoutedEventArgs e)
     {
         await ManageDiscordAsync();
@@ -180,6 +239,7 @@ public sealed partial class MainWindow
     private async Task ManageDiscordAsync()
     {
         if (_isBusy) return;
+        var previousEdition = _launcher.Settings.SelectedEdition;
         if (_discord.HasCredentialMarker)
         {
             if (!await ConfirmAsync("Desvincular Discord", "¿Desvincular esta cuenta de Discord?", "Desvincular", "Cancelar")) return;
@@ -191,7 +251,7 @@ public sealed partial class MainWindow
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_uiLifetime.Token);
             var body = new StackPanel { Margin = new Thickness(24) };
-            var status = new TextBlock { Text = "Conectando…", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#B3AC9E"), Margin = new Thickness(0, 0, 0, 24) };
+            var status = new TextBlock { Text = "Conectando…", TextWrapping = TextWrapping.Wrap, Foreground = Brush("#BDC2CD"), Margin = new Thickness(0, 0, 0, 24) };
             body.Children.Add(status);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
             var dialog = CreateDialog("Vincular Discord", body, 460, 240);
@@ -200,7 +260,7 @@ public sealed partial class MainWindow
             actions.Children.Add(cancel); actions.Children.Add(retry); body.Children.Add(actions);
             async Task Link()
             {
-                retry.IsVisible = false; status.Text = "Conectando…"; status.Foreground = Brush("#B3AC9E");
+                retry.IsVisible = false; status.Text = "Conectando…"; status.Foreground = Brush("#BDC2CD");
                 var progress = new Progress<string>(message => status.Text = message);
                 try { await Task.Run(() => _discord.LinkAsync(uri => OpenPath(uri.AbsoluteUri), progress, cancellation.Token)); if (!cancellation.IsCancellationRequested) dialog.Close(); }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -212,13 +272,15 @@ public sealed partial class MainWindow
             await ShowOwnedDialogAsync(dialog);
         }
         await RefreshDiscordAsync();
+        if (_page == "settings" && previousEdition != _launcher.Settings.SelectedEdition) LoadEditionSettings();
         await RefreshCatalogAsync();
     }
     private async Task<bool> ConfirmAsync(string title, string message, string acceptText, string cancelText, Window? owner = null)
     {
         var body = new StackPanel { Margin = new Thickness(24, 22, 24, 24) };
-        body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = Brush("#B3AC9E") });
+        body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = Brush("#BDC2CD") });
         var dialog = CreateDialog(title, body, 470, 230);
+        dialog.SizeToContent = SizeToContent.Height;
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10, Margin = new Thickness(0, 24, 0, 0) };
         var accepted = false;
         var cancel = DialogButton(cancelText); cancel.Click += (_, _) => dialog.Close();
@@ -229,8 +291,9 @@ public sealed partial class MainWindow
     private async Task InformAsync(string title, string message, Window? owner = null)
     {
         var body = new StackPanel { Margin = new Thickness(24, 22, 24, 24), Spacing = 24 };
-        body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = Brush("#B3AC9E") });
+        body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = Brush("#BDC2CD") });
         var dialog = CreateDialog(title, body, 470, 230);
+        dialog.SizeToContent = SizeToContent.Height;
         var accept = DialogButton("Entendido", true); accept.HorizontalAlignment = HorizontalAlignment.Right; accept.Click += (_, _) => dialog.Close();
         body.Children.Add(accept); await ShowOwnedDialogAsync(dialog, owner);
     }
@@ -239,28 +302,42 @@ public sealed partial class MainWindow
         var button = new Button { Content = text, MinWidth = 108, Height = 40, Padding = new Thickness(16, 8) };
         button.Classes.Add(primary ? "gold" : "dialog"); return button;
     }
+    private void SetListDialogHeight(Window dialog, double desired)
+    {
+        // X11 freezes the initial size of non-resizable windows. Set equal size
+        // limits instead so changes to the number of rows reach the window manager.
+        var area = Screens.ScreenFromWindow(this)?.WorkingArea;
+        var height = Math.Min(desired, area is { } work ? work.Height / RenderScaling - 24 : desired);
+        dialog.CanResize = true;
+        dialog.MinWidth = dialog.MaxWidth = dialog.Width;
+        dialog.MinHeight = 0;
+        dialog.MinHeight = dialog.MaxHeight = dialog.Height = height;
+        if (dialog.IsVisible)
+            dialog.Position = new PixelPoint(dialog.Position.X, Position.Y + (int)Math.Round((Bounds.Height - height) * RenderScaling / 2));
+    }
+
     private Window CreateDialog(string title, Control body, double width, double height, string? headingGlyph = null)
     {
         var dialog = new Window { Title = title, Width = Math.Ceiling(width * RenderScaling) / RenderScaling, Height = Math.Ceiling(height * RenderScaling) / RenderScaling, CanResize = false, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, WindowDecorations = WindowDecorations.None,
-            Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = Brush("#F2EBDD"), FontFamily = new FontFamily("Segoe UI, Noto Sans, Liberation Sans, DejaVu Sans") };
+            Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = Brush("#FAF6F0"), FontFamily = new FontFamily("Segoe UI, Noto Sans, Liberation Sans, DejaVu Sans") };
         var layout = new Grid { RowDefinitions = new RowDefinitions(headingGlyph is null ? "48,*" : "51,*") };
         var header = new Grid { Background = Brushes.Transparent };
         header.PointerPressed += (_, e) => { if (e.GetCurrentPoint(dialog).Properties.IsLeftButtonPressed) dialog.BeginMoveDrag(e); };
         header.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Georgia, Liberation Serif, DejaVu Serif"),
             FontSize = headingGlyph is null ? 18 : 25, Margin = new Thickness(headingGlyph is null ? 24 : 73, 0, 55, 0), VerticalAlignment = VerticalAlignment.Center });
         if (headingGlyph is not null)
-            header.Children.Add(new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(headingGlyph), Stroke = Brush("#E2C58B"),
+            header.Children.Add(new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse(headingGlyph), Stroke = Brush("#F3D176"),
                 StrokeThickness = 1.8, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
                 Width = 24, Height = 24, Stretch = Stretch.Uniform, Margin = new Thickness(32, 0, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
-        var close = new Button { Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0 0L14 14M14 0L0 14"), Width = 14, Height = 14, Stroke = Brush("#B3AC9E"), StrokeThickness = 1.4 },
+        var close = new Button { Content = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M0 0L14 14M14 0L0 14"), Width = 14, Height = 14, Stroke = Brush("#BDC2CD"), StrokeThickness = 1.4 },
             Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         close.Classes.Add("chrome"); close.Classes.Add("close"); close.Click += (_, _) => dialog.Close(); header.Children.Add(close);
-        header.Children.Add(new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0), Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative), GradientStops = [new GradientStop(Colors.Transparent, 0), new GradientStop(Color.Parse("#64C6A362"), 1)] } });
+        header.Children.Add(new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0), Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative), GradientStops = [new GradientStop(Colors.Transparent, 0), new GradientStop(Color.Parse("#64DFB750"), 1)] } });
         layout.Children.Add(header); Grid.SetRow(body, 1); layout.Children.Add(body);
         var surface = new Grid();
-        surface.Children.Add(new Image { Source = LoadBitmap("experiment/obsidian-gold-v1/obsidian-texture.png"), Stretch = Stretch.UniformToFill, Opacity = .075, IsHitTestVisible = false });
+        surface.Children.Add(new Image { Source = LoadBitmap("experiment/obsidian-gold-v1/obsidian-texture.png"), Stretch = Stretch.UniformToFill, Opacity = .035, IsHitTestVisible = false });
         dialog.Closed += (_, _) =>
         {
             var grain = (Image)surface.Children[0];
@@ -271,7 +348,7 @@ public sealed partial class MainWindow
         surface.Children.Add(layout);
         surface.SizeChanged += (_, _) => surface.Clip = new RectangleGeometry(new Rect(surface.Bounds.Size), 13, 13);
         dialog.Content = new Border { CornerRadius = new CornerRadius(14), BorderBrush = Brush("#77603B"), BorderThickness = new Thickness(1),
-            Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative), GradientStops = [new GradientStop(Color.Parse("#27241D"), 0), new GradientStop(Color.Parse("#111210"), 1)] }, Child = surface };
+            Background = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative), GradientStops = [new GradientStop(Color.Parse("#20242E"), 0), new GradientStop(Color.Parse("#0D1117"), 1)] }, Child = surface };
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) dialog.Close(); };
         dialog.Opened += (_, _) => UiMotion.Enter(body);
         _activeDialog = dialog;
@@ -279,6 +356,7 @@ public sealed partial class MainWindow
     }
     private async Task ShowOwnedDialogAsync(Window dialog, Window? owner = null)
     {
+        _activeDialog = dialog;
         var surface = owner?.Content as Control ?? WindowFrame;
         var opacity = surface.Opacity;
         surface.Opacity = opacity * .75; _video?.Pause(); _newsTimer.Stop();

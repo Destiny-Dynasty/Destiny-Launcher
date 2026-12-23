@@ -7,6 +7,8 @@ internal static class LinuxUpdateInstaller
 {
     internal const string PackageDirectory = "/opt/destiny-launcher";
 
+    internal static bool IsPackage => OperatingSystem.IsLinux() && AppContext.BaseDirectory.TrimEnd('/') == PackageDirectory;
+
     internal static async Task InstallAsync(string package, LauncherRelease release, AppLogger log)
     {
         var start = new ProcessStartInfo("/usr/bin/pkexec")
@@ -19,7 +21,7 @@ internal static class LinuxUpdateInstaller
         start.ArgumentList.Add(PackageDirectory + "/install-update");
         start.ArgumentList.Add(package);
         start.ArgumentList.Add(release.Sha256.ToLowerInvariant());
-        start.ArgumentList.Add(release.Version);
+        start.ArgumentList.Add(release.Version.Replace("-beta.", "~beta."));
         using var process = Process.Start(start) ?? throw new InvalidOperationException("No se pudo iniciar la instalación.");
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();
@@ -33,6 +35,9 @@ internal static class LinuxUpdateInstaller
             throw new LinuxUpdateAuthorizationException("El sistema no pudo autorizar la instalación. Comprueba que tu sesión permite instalar software.");
         if (process.ExitCode != 0)
             throw new InvalidOperationException("No se pudo instalar la actualización. Si hay otra instalación en curso, espera a que termine y pulsa Reintentar. El detalle está en los registros del launcher.");
+        // A successful APT transaction no longer needs the downloaded archive.
+        try { File.Delete(package); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     internal static void Restart()

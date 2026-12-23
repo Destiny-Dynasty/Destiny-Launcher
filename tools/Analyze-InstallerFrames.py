@@ -50,7 +50,7 @@ while True:
     # Scene highlights are amber; the glyphs are warm gray. Large, neutral
     # near-white blocks in these controls are therefore useful anomaly signals.
     zones = {'title_controls': pixels[:int(height*.15), int(width*.86):],
-             'main_action': pixels[int(height*.48):int(height*.87), int(width*.28):int(width*.72)]}
+             'main_action': pixels[int(height*.55):int(height*.80), int(width*.075):int(width*.415)]}
     counts = {}
     for name, crop in zones.items():
         white = (crop.min(axis=2) >= 240) & ((crop.max(axis=2).astype(np.int16) - crop.min(axis=2)) <= 12)
@@ -58,26 +58,26 @@ while True:
         counts[name] = count
         if count > peaks[name][0]:
             peaks[name] = (count, bytes(data), index)
-    bar = pixels[int(height*.867):int(height*.879), int(width*.043):int(width*.957)]
-    gold = (np.abs(bar.astype(np.int16)-np.array([198,163,98])).max(axis=2) <= 2)
+    bar = pixels[int(height*.669):int(height*.685), int(width*.077):int(width*.411)]
+    gold = (np.abs(bar.astype(np.int16)-np.array([230,181,108])).max(axis=2) <= 2)
     gold_count = int(gold.sum())
     counts['gold_bar_pixels'] = gold_count
-    rail = (np.abs(bar.astype(np.int16)-np.array([53,51,44])).max(axis=2) <= 2) | gold
+    rail = (np.abs(bar.astype(np.int16)-np.array([54,60,71])).max(axis=2) <= 2) | gold
     counts['track_pixels'] = int(rail.sum())
-    status = pixels[int(height*.79):int(height*.84), int(width*.3):int(width*.7)]
-    counts['status_ink_pixels'] = int((np.abs(status.astype(np.int16)-np.array([242,235,221])).max(axis=2)<=12).sum())
+    status = pixels[int(height*.57):int(height*.66), int(width*.076):int(width*.412)]
+    counts['status_ink_pixels'] = int((np.abs(status.astype(np.int16)-np.array([249,244,235])).max(axis=2)<=12).sum())
     # During installation this area must contain only the original backdrop.
     # Compare to the exact native GDI scene, rather than treating dark as safe.
     if scene is not None:
         if scene.shape != pixels.shape:
             raise RuntimeError('Native scene dimensions do not match recording')
         changed = 0
-        if int(rail.sum()) > width * 2:
+        if int(rail.sum()) > width * .65:
             progress_frames += 1
-            y1,y2,x1,x2 = int(height*.76),int(height*.857),int(width*.083),int(width*.917)
+            y1,y2,x1,x2 = int(height*.56),int(height*.666),int(width*.077),int(width*.411)
             crop = pixels[y1:y2,x1:x2].astype(np.int16)
             reference = scene[y1:y2,x1:x2]
-            flat_dark = np.abs(crop-np.array([16,16,15])).max(axis=2) <= 2
+            flat_dark = np.abs(crop-np.array([13,16,22])).max(axis=2) <= 2
             changed = int((flat_dark & (np.abs(crop-reference).max(axis=2)>8)).sum())
         counts['unexpected_dark_pixels'] = changed
         if changed > dark_peak[0]:
@@ -117,7 +117,7 @@ if filled_frames:
     high_water = 0
     tolerance = max(14, round(height*.02))
     for row in timeline[start:end+1]:
-        if row['track_pixels'] < width*2:
+        if row['track_pixels'] < width*.65:
             bar_integrity['missing_track_frames'].append(row['frame'])
         if row['gold_bar_pixels'] < high_water-tolerance:
             bar_integrity['fill_regression_frames'].append(row['frame'])

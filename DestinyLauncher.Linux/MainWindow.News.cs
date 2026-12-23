@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         var old = _newsSlides;
         NewsImage.Source = null;
         _newsSlides = slides;
-        NewsCard.IsVisible = slides.Count > 0;
+        NewsPanel.IsVisible = slides.Count > 0;
         NewsPrevious.IsVisible = NewsNext.IsVisible = NewsDots.IsVisible = slides.Count > 1;
         if (slides.Count > 0)
         {
@@ -53,11 +53,13 @@ public sealed partial class MainWindow
     private void ConfigureNewsInteraction()
     {
         NewsCaptionSurface.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) }];
-        NewsHoverControls.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(100) }];
         NewsCard.GotFocus += (_, _) => UpdateNewsInteraction();
         NewsCard.LostFocus += (_, _) => UpdateNewsInteraction();
     }
-    private void NewsPrevious_Click(object? sender, RoutedEventArgs e) => ShowNews((NewsNavigationIndex + _newsSlides.Count - 1) % _newsSlides.Count, -1);
+    private void NewsPrevious_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_newsSlides.Count > 1) ShowNews((NewsNavigationIndex + _newsSlides.Count - 1) % _newsSlides.Count, -1);
+    }
     private void NewsNext_Click(object? sender, RoutedEventArgs e) => ShowNews((NewsNavigationIndex + 1) % _newsSlides.Count);
     private void News_Entered(object? sender, PointerEventArgs e) { _newsHovered = true; UpdateNewsInteraction(); }
     private void News_Exited(object? sender, PointerEventArgs e) { _newsHovered = false; UpdateNewsInteraction(); }
@@ -65,8 +67,6 @@ public sealed partial class MainWindow
     {
         var reveal = _newsHovered || NewsCard.IsKeyboardFocusWithin;
         NewsCaptionSurface.Opacity = reveal ? 1 : 0;
-        NewsHoverControls.Opacity = reveal ? 1 : 0;
-        NewsHoverControls.IsHitTestVisible = reveal;
         UpdateNewsPlayback();
     }
     private void UpdateNewsPlayback()
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             indicator.Background = i == _newsIndex ? ActiveNewsDot : InactiveNewsDot;
         }
     }
-    private static readonly IBrush ActiveNewsDot = Brush("#F1D398");
+    private static readonly IBrush ActiveNewsDot = Brush("#E8C35F");
     private static readonly IBrush InactiveNewsDot = Brush("#B3D5C7AB");
 }
 

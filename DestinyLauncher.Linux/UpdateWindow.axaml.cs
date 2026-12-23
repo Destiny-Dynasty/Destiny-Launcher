@@ -22,18 +22,25 @@ internal partial class UpdateWindow : Window
     internal bool Restarted { get; private set; }
 
     internal UpdateWindow(Version current, LauncherRelease release,
-        Func<IProgress<double>, CancellationToken, Task<string>> download, Func<string, Task> install, Action restart)
+        Func<IProgress<double>, CancellationToken, Task<string>> download, Func<string, Task> install, Action restart, int? currentBeta = null)
     {
         InitializeComponent();
         _release = release;
         _download = download;
         _install = install;
         _restart = restart;
-        CurrentVersion.Text = "v" + current.ToString(3);
+        CurrentVersion.Text = "v" + new LauncherVersion(current, currentBeta);
         ReleaseVersion.Text = "Versión " + release.Version;
+        if (release.IsBeta)
+        {
+            ReleaseVersion.FontSize = 23;
+            CancelButton.Content = "Ahora no";
+        }
         DownloadSize.Text = $"{release.Size / 1048576d:F1} MB";
         ChangelogItems.ItemsSource = release.Changelog ?? [];
-        ChangelogSection.IsVisible = release.Changelog is { Length: > 0 };
+        var hasNotes = release.Changelog is { Length: > 0 };
+        ChangelogSection.IsVisible = hasNotes;
+        UpdateHint.IsVisible = !hasNotes;
         Opened += (_, _) =>
         {
             if (Screens.ScreenFromWindow(this) is { } screen)
@@ -66,7 +73,8 @@ internal partial class UpdateWindow : Window
         if (_downloading || _installing) return;
         UpdateButton.IsEnabled = false;
         ProgressSection.IsVisible = true;
-        Status.Foreground = new SolidColorBrush(Color.Parse("#B3AC9E"));
+        DownloadProgress.IsVisible = true;
+        Status.Foreground = new SolidColorBrush(Color.Parse("#BDC2CD"));
         try
         {
             if (!_installed)
@@ -74,6 +82,7 @@ internal partial class UpdateWindow : Window
                 if (_downloadedPath is null)
                 {
                     _downloading = true;
+                    UpdateButton.Content = "Descargando…";
                     DownloadProgress.Value = 0;
                     Percentage.Text = "0 %";
                     Status.Text = "Descargando actualización…";
@@ -88,6 +97,7 @@ internal partial class UpdateWindow : Window
                     _downloading = false;
                 }
                 _installing = true;
+                UpdateButton.Content = "Instalando…";
                 CancelButton.IsEnabled = CloseButton.IsEnabled = false;
                 Status.Text = "Instalando versión " + _release.Version + "… Autoriza la instalación si el sistema te lo pide.";
                 Percentage.Text = "";
@@ -108,6 +118,7 @@ internal partial class UpdateWindow : Window
                 : "No se pudo descargar la actualización. Comprueba la conexión y pulsa Reintentar.";
             Status.Foreground = new SolidColorBrush(Color.Parse("#E0A396"));
             DownloadProgress.IsIndeterminate = false;
+            DownloadProgress.IsVisible = false;
             DownloadProgress.Value = 0;
             Percentage.Text = "";
             UpdateButton.Content = _installed ? "Reiniciar" : "Reintentar";

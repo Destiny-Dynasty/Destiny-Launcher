@@ -96,7 +96,7 @@ public partial class MainWindow
     internal Window CreateSessionsDialog(LocalSessions.Summary summary, string? player)
     {
         var dialog = new Window { Owner = this };
-        var view = new SessionHistoryView(summary, player);
+        var view = new SessionHistoryView(new SessionHistoryPresentation(summary, player, EditionEmblem, StaffVisible));
         DialogChrome.Create(dialog, "Tiempo de juego", view, 760, 540, SessionHistoryPresentation.ClockIcon);
         return dialog;
     }

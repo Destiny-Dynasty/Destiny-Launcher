@@ -19,6 +19,10 @@ public sealed class RamTickBar : Control
         var range = Maximum - Minimum;
         if (range <= 0) return;
         var selected = Bounds.Width * (Value - Minimum) / range;
+        var rail = new Rect(0, Bounds.Height / 2 - 2, Bounds.Width, 4);
+        drawing.DrawRectangle(new SolidColorBrush(Color.Parse("#48453B")), null, rail, 2, 2);
+        drawing.DrawRectangle(new SolidColorBrush(Color.Parse("#DFB750")), null,
+            new Rect(rail.X, rail.Y, Math.Clamp(selected, 0, Bounds.Width), rail.Height), 2, 2);
         var step = Math.Max(2, (int)Math.Ceiling(range / 32 / 2) * 2);
         using var opacity = drawing.PushOpacity(.45);
         var pen = new Pen(new SolidColorBrush(Color.Parse("#F2EBDD")), 1);

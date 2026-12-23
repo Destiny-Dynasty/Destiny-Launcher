@@ -1,0 +1,69 @@
+<UserControl x:Class="DestinyLauncher.ProfileEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:DestinyLauncher">
+    <StackPanel Margin="24,18,24,22">
+        <Border BorderBrush="#84673D" BorderThickness="1" CornerRadius="8">
+            <Border.Background>
+                <ImageBrush Stretch="UniformToFill" AlignmentY="Center">
+                    <ImageBrush.ImageSource>
+                        <BitmapImage UriSource="/DestinyLauncher;component/Assets/Video/reino-poster.jpg" DecodePixelWidth="880"/>
+                    </ImageBrush.ImageSource>
+                </ImageBrush>
+            </Border.Background>
+            <Border CornerRadius="7" Padding="16,14">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FC10141C"/>
+                        <GradientStop Color="#D411151D" Offset=".55"/>
+                        <GradientStop Color="#5010151D" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Border Height="58" Background="#201D1B" BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="6" Padding="5">
+                        <Grid>
+                            <TextBlock x:Name="Initial" FontFamily="{StaticResource DisplayFont}" FontSize="29" Foreground="{StaticResource GoldLetter}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Image x:Name="Portrait" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="15,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="CUENTA LOCAL" Foreground="{StaticResource GoldLetter}" FontSize="10" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="PreviewName" Foreground="White" TextTrimming="CharacterEllipsis" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+        <Grid Margin="0,17,0,7">
+            <Label Content="Nombre de jugador" Target="{Binding ElementName=NameInput}" Padding="0" Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Count" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="12"/>
+        </Grid>
+        <TextBox x:Name="NameInput" AutomationProperties.Name="Nombre de jugador" AutomationProperties.AutomationId="PlayerNameInput"
+                 MaxLength="16" FontSize="15" ToolTip="De 3 a 16 letras, números o guiones bajos."/>
+        <TextBlock x:Name="Hint" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        <Grid Margin="0,18,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+            <Button x:Name="Cancel" Style="{StaticResource DialogQuietButton}" Content="Cancelar" IsCancel="True" Height="40"/>
+            <Button x:Name="Save" Grid.Column="2" Style="{StaticResource GoldButton}" Content="Guardar nombre" IsDefault="True" Height="40"/>
+        </Grid>
+        <StackPanel x:Name="Provider">
+            <Grid Margin="0,10">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border Height="1" Background="{StaticResource Line}"/>
+                <TextBlock Grid.Column="1" Margin="12,0" Text="o" Foreground="{StaticResource Muted}"/>
+                <Border Grid.Column="2" Height="1" Background="{StaticResource Line}"/>
+            </Grid>
+            <Button x:Name="Microsoft" Content="Iniciar sesión con Microsoft" AutomationProperties.AutomationId="MicrosoftSignInButton"
+                    Height="42" Style="{StaticResource DialogQuietButton}">
+                <Button.ContentTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <Image Source="{x:Static local:MicrosoftBrand.Symbol}" Width="18" Height="18" Margin="0,0,10,0"/>
+                            <TextBlock Text="{Binding}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </Button.ContentTemplate>
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

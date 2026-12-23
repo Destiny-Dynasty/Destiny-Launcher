@@ -18,6 +18,45 @@ namespace DestinyLauncher.Linux;
 
 public sealed partial class MainWindow : Window
 {
+    private readonly ServerGemClock _gemClock = new();
+    private readonly DispatcherTimer _gemTimer = new() { Interval = ServerGemClock.Interval };
+
+    private void UpdateGemPlayback()
+    {
+        var play = !_uiLifetime.IsCancellationRequested && !App.IsVisualAudit && IsVisible && HomeView.IsVisible && SpinningGem.IsVisible
+            && IsActive && WindowState != WindowState.Minimized;
+        if (play == _gemTimer.IsEnabled) return;
+        if (play)
+        {
+            _gemClock.Resume();
+            _gemTimer.Start();
+        }
+        else
+        {
+            _gemTimer.Stop();
+            _gemClock.Pause();
+        }
+    }
+
+    private void SetGemFrame(int frame)
+    {
+        var move = (TranslateTransform)GemAtlas.RenderTransform!;
+        (move.X, move.Y) = ServerGemClock.Offset(frame);
+    }
+
+    private void ShowServerStatus(ServerStatus status)
+    {
+        ServerLabel.Text = status.State;
+        ServerPlayers.Text = status.Players;
+        PlayerMetric.IsVisible = status.Players is not null;
+        ToolTip.SetTip(ServerBadge, status.Detail);
+        ServerDot.Fill = Brush(status.Color);
+        StaticGem.IsVisible = !status.IsOnline;
+        SpinningGem.IsVisible = status.IsOnline;
+        if (status.IsOnline) GemAtlas.Source ??= LoadBitmap("Brand/server-emerald.png");
+        UpdateGemPlayback();
+    }
+
     private readonly LinuxNewsFeedService _newsFeed;
     private IReadOnlyList<LinuxNewsSlide> _newsSlides = [];
     private readonly LinuxLauncherService _launcher;
@@ -25,27 +64,36 @@ public sealed partial class MainWindow : Window
     private readonly LinuxPlayerHeadService _heads;
     private readonly bool _requestedStaff;
     private bool _discordChecked;
+    private readonly DispatcherTimer _confirmationTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private bool _warning;
     private readonly DispatcherTimer _newsTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly CancellationTokenSource _uiLifetime = new();
     private CancellationTokenSource? _packCancellation;
+    private LaunchControl? _control;
+    private (string status, double value) _lastTransfer;
     private IReadOnlyDictionary<PackEdition, PackCatalogEntry> _catalog = new Dictionary<PackEdition, PackCatalogEntry>();
     private HeroVideoPlayer? _video;
     private Window? _activeDialog;
     private bool _gameRunning;
-    private Bitmap? _smallEmblem;
+    private Bitmap? _smallEmblem, _liteEmblem, _staffEmblem;
     private int _newsIndex;
-    private bool _settingsLoaded, _isBusy, _syncingRam, _checkingCatalog;
+    private bool _settingsLoaded, _isBusy, _syncingRam, _checkingCatalog, _watchingServer;
     private bool _removingLauncher;
     private bool _allowClose;
     private string _page = "home";
-    private string? _catalogError;
+    private Exception? _catalogError;
+    private string? CatalogMessage => _catalogError is OperationCanceledException
+        ? "Se agotó el tiempo para consultar la versión. Comprueba tu conexión."
+        : _catalogError?.Message;
     private GameWindowMode _windowMode;
     private string _installationFolderName = "Destiny";
 
     public MainWindow() : this(null) { }
-    public MainWindow(string? dataRoot)
+    public MainWindow(string? dataRoot) : this(dataRoot, new LinuxLauncherService(dataRoot)) { }
+    internal MainWindow(string? dataRoot, LinuxLauncherService launcher)
     {
         InitializeComponent();
+        _gemTimer.Tick += (_, _) => SetGemFrame(_gemClock.Frame);
         WaylandProperties.SetAppId(this, "destiny-launcher");
         if (App.IsVisualAudit) { Width = App.ExportWidth; Height = App.ExportHeight; }
         else if (Screens.Primary is { } screen)
@@ -54,7 +102,7 @@ public sealed partial class MainWindow : Window
             Height = Math.Min(620, screen.WorkingArea.Height / screen.Scaling * .94);
             MinWidth = Math.Min(760, Width); MinHeight = Math.Min(500, Height);
         }
-        _launcher = new LinuxLauncherService(dataRoot);
+        _launcher = launcher;
         if (App.InitialEdition is { } initialEdition) _launcher.Settings.SelectedEdition = initialEdition;
         _heads = new LinuxPlayerHeadService(_launcher.Paths);
         _newsFeed = new LinuxNewsFeedService(_launcher.Paths);
@@ -72,12 +120,13 @@ public sealed partial class MainWindow : Window
         StaffButton.PointerEntered += (_, _) => StaffArtwork.Opacity = 1;
         StaffButton.PointerExited += (_, _) => StaffArtwork.Opacity = _launcher.Settings.SelectedEdition == PackEdition.DestinyStaff ? 1 : .8;
         TestModeText.IsVisible = dataRoot is not null && !App.IsVisualAudit;
-        LauncherVersionText.Text = $"v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        LauncherVersionText.Text = $"v{LauncherVersion.Installed}";
         LoadArtwork();
         RefreshProfile();
         LoadSettings();
         UpdateVersions();
         ShowNews(0);
+        _confirmationTimer.Tick += (_, _) => SetStatus("", "");
         _newsTimer.Tick += (_, _) => ShowNews((_newsIndex + 1) % _newsSlides.Count);
         if (!App.IsVisualAudit) _newsTimer.Start();
         ConfigureNewsInteraction();
@@ -87,21 +136,32 @@ public sealed partial class MainWindow : Window
             ApplyResponsiveLayout();
         };
         HeroRegion.SizeChanged += (_, _) => ApplyResponsiveLayout();
-        InstallationContent.SizeChanged += (_, _) => UpdateEditionLayout();
+        HomeView.SizeChanged += (_, _) => ApplyResponsiveLayout();
+        EditionGrid.SizeChanged += (_, _) => UpdateEditionLayout();
         Opened += async (_, _) =>
         {
             ApplyResponsiveLayout();
             UpdateVideo();
             if (!App.IsVisualAudit) _ = CheckLauncherUpdateAsync();
+            if (!App.IsVisualAudit && !_watchingServer)
+            {
+                _watchingServer = true;
+                _ = DestinyServer.WatchAsync(_launcher.Paths, () => IsVisible && HomeView.IsVisible && WindowState != WindowState.Minimized, ShowServerStatus, _uiLifetime.Token);
+            }
             SetPresence();
             if (App.IsVisualAudit)
             {
-                if (App.ExportPage == "profile") _ = ShowProfileDialogAsync();
-                else if (App.ExportPage == "accounts")
+                if (App.ExportPage == "home") ShowServerStatus(ServerStatus.Online("play.example.org", 32, 100, 48));
+                else if (App.ExportPage == "profile") _ = ShowProfileDialogAsync();
+                else if (App.ExportPage == "manager") ManageInstallations_Click(null, new RoutedEventArgs());
+                else if (App.ExportPage == "discord") _ = ShowDiscordAccessAsync();
+                else if (App.ExportPage is "accounts" or "account-menu")
                 {
                     _launcher.Settings.Accounts = ["DestinyPlayer", "Explorador"];
                     _launcher.Settings.PlayerName = "DestinyPlayer";
-                    _ = ShowAccountsAsync();
+                    _launcher.Settings.MultiAccountEnabled = true;
+                    if (App.ExportPage == "accounts") _ = ShowAccountsAsync();
+                    else Profile_Click(null, new RoutedEventArgs());
                 }
                 else if (App.ExportPage == "add-account") _ = ShowAddAccountAsync();
                 else if (App.ExportPage == "repair") _ = ShowRepairAsync();
@@ -112,10 +172,12 @@ public sealed partial class MainWindow : Window
                 else if (App.ExportPage == "file-access") _ = ShowFileAccessFailureAsync(new ProfileConfigurationAccessException(
                     "/home/jugador/.minecraft/versions/DestinyDynasty/config/opciones-del-modpack.toml", new IOException("Archivo en uso.")));
                 else if (App.ExportPage == "game-menu") GameOptions_Click(null, new RoutedEventArgs());
+                else if (App.ExportPage is "performance" or "connections") { ShowPage("settings"); SelectSettingsTab(App.ExportPage == "performance" ? "Performance" : "Accounts"); }
                 else if (App.ExportPage == "settings-bottom") { ShowPage("settings"); await Task.Delay(50); SettingsScroll.ScrollToEnd(); }
                 else ShowPage(App.ExportPage);
                 await Task.Delay(250);
                 ExportVisualAudit();
+                if (App.ExportPage == "download") SetBusy(false);
                 Close();
             }
         };
@@ -128,7 +190,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => ReleaseResources();
         Closing += async (_, e) =>
         {
-            if (_removingLauncher) { e.Cancel = true; return; }
+            if (_removingLauncher || _isBusy) { e.Cancel = true; return; }
             if (_allowClose || _page != "settings" || !SettingsHaveChanges()) return;
             e.Cancel = true;
             if (await ConfirmDiscardSettingsAsync()) { _allowClose = true; Close(); }
@@ -139,13 +201,19 @@ public sealed partial class MainWindow : Window
 
     private void ReleaseResources()
     {
+        _gemTimer.Stop();
+        (GemAtlas.Source as IDisposable)?.Dispose();
+        GemAtlas.Source = null;
+        _confirmationTimer.Stop();
         _presence.Dispose();
         _uiLifetime.Cancel();
         _gameLinkAlert?.Close();
         _headRequest?.Cancel(); _headRequest?.Dispose(); _headRequest = null;
         _newsTimer.Stop(); SettleNewsTransition();
         _video?.Dispose(); _video = null;
-        TitleEmblem.Source = SidebarEmblem.Source = null;
+        TitleEmblem.Source = null;
+        _liteEmblem?.Dispose(); _liteEmblem = null;
+        _staffEmblem?.Dispose(); _staffEmblem = null;
         _smallEmblem?.Dispose(); _smallEmblem = null;
         foreach (var image in new[] { PlayerHead, HeroPosterImage, DestinyArtwork, LiteArtwork, StaffArtwork })
         {
@@ -165,7 +233,8 @@ public sealed partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Visual target = WindowFrame;
         var size = new Size(Width, Height);
-        if (App.ExportPage is "profile" or "accounts" or "add-account" or "repair" or "file-access" or "update" or "sessions" or "game-running-link" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = new Size(_activeDialog.Width, _activeDialog.Height); }
+        if (App.ExportPage is "profile" or "manager" or "discord" or "accounts" or "add-account" or "repair" or "file-access" or "update" or "sessions" or "game-running-link" && _activeDialog?.Content is Control dialogSurface) { target = dialogSurface; size = dialogSurface.Bounds.Size; }
+        if (App.ExportPage == "account-menu" && ProfileButton.ContextMenu is { } accounts) { target = accounts; size = accounts.Bounds.Size; }
         if (App.ExportPage == "game-menu" && GameOptionsButton.ContextMenu is { } menu) { target = menu; size = menu.Bounds.Size; }
         using var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(size.Width), (int)Math.Ceiling(size.Height)), new Vector(96, 96));
         bitmap.Render(target);
@@ -197,12 +266,21 @@ public sealed partial class MainWindow : Window
         using var stream = AssetLoader.Open(new Uri("avares://DestinyLauncher.Linux/Assets/" + asset));
         return width is { } target ? Bitmap.DecodeToWidth(stream, target, BitmapInterpolationMode.HighQuality) : new Bitmap(stream);
     }
+    private Bitmap? EditionEmblem(PackEdition edition) => edition switch
+    {
+        PackEdition.DestinyLite => _liteEmblem,
+        PackEdition.DestinyStaff => _staffEmblem,
+        _ => _smallEmblem
+    };
+
     private void LoadArtwork()
     {
         try { HeroPosterImage.Source = LoadBitmap("Video/reino-poster.jpg"); }
         catch (Exception ex) { LogVideoError("Póster: " + ex.Message); }
-        try { _smallEmblem = LoadBitmap("Brand/destiny-emblem.png", 112); TitleEmblem.Source = SidebarEmblem.Source = _smallEmblem; }
+        try { _smallEmblem = LoadBitmap("Brand/destiny-emblem.png", 112); TitleEmblem.Source = _smallEmblem; }
         catch (Exception ex) { LogVideoError("Emblema: " + ex.Message); }
+        _liteEmblem = LoadBitmap("Brand/destiny-lite.png", 112);
+        _staffEmblem = LoadBitmap("Brand/destiny-staff.png", 112);
         DestinyArtwork.Source = LoadBitmap("Modpacks/destiny-v1.jpg", 600);
         LiteArtwork.Source = LoadBitmap("Modpacks/lite-v1.jpg", 600);
         StaffArtwork.Source = LoadBitmap("Modpacks/staff-v1.jpg", 600);
@@ -215,6 +293,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateVideo()
     {
+        UpdateGemPlayback();
         if (_uiLifetime.IsCancellationRequested || App.StaticPreview || App.IsVisualAudit) return;
         var action = VideoPlaybackPolicy.Select(_isBusy, IsVisible, IsActive, WindowState == WindowState.Minimized, _page == "home");
         if (action == VideoPlaybackAction.Release)
@@ -247,114 +326,143 @@ public sealed partial class MainWindow : Window
     private void Settings_Click(object? sender, RoutedEventArgs e) => ShowPage("settings");
     private async void ShowPage(string page)
     {
-        if (_page == page) return;
+        if (_page == page || (_isBusy && page != "home")) return;
         if (_page == "settings" && SettingsHaveChanges() && !await ConfirmDiscardSettingsAsync()) return;
+        if (Confirmation.IsVisible) SetStatus("", "");
         _page = page;
         HomeView.IsVisible = page == "home";
+        PageShade.IsVisible = !HomeView.IsVisible;
         InstallationView.IsVisible = page == "installation";
         SettingsView.IsVisible = page == "settings";
-        StatusFooter.IsVisible = page != "settings" && (!string.IsNullOrEmpty(StatusText.Text) || _isBusy);
+        UpdateStatusVisibility();
         HomeNav.Classes.Set("selected", page == "home");
         InstallationNav.Classes.Set("selected", page == "installation");
         SettingsNav.Classes.Set("selected", page == "settings");
-        if (page == "settings") LoadSettings();
+        if (page == "settings") { LoadSettings(); SelectSettingsTab("Game"); }
         UpdateVideo();
         UpdateNewsPlayback();
         ApplyResponsiveLayout();
         UiMotion.Enter(page == "home" ? HomeView : page == "installation" ? InstallationView : SettingsView);
     }
 
+    private void EditionArt_SizeChanged(object? sender, SizeChangedEventArgs args)
+    {
+        if (sender is not Canvas { Children: [Image { Source: { } source } image] } || source.Size.Width <= 0) return;
+        var width = Math.Max(args.NewSize.Width, args.NewSize.Height * source.Size.Width / source.Size.Height);
+        image.Width = width;
+        image.Height = width * source.Size.Height / source.Size.Width;
+        Canvas.SetLeft(image, (args.NewSize.Width - width) / 2);
+    }
+
+    private async void Sessions_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!_isBusy && _activeDialog is null) await ShowSessionsAsync();
+    }
+
     private void ApplyResponsiveLayout()
     {
         if (HeroMark is null) return;
         var narrow = Bounds.Width < 860;
-        // WPF's poster/video retain their natural aspect height in the scroll viewport.
-        // Top-align the same canvas before clipping, rather than recropping its center.
-        HeroPosterImage.Height = HeroVideoImage.Height = Math.Max(HeroRegion.Bounds.Height, Snap(HeroRegion.Bounds.Width * 9 / 16));
-        ShellGrid.ColumnDefinitions[0].Width = new GridLength(narrow ? 70 : 80);
-        InstallPrimaryButton.MinWidth = Snap(210);
-        var compact = HeroRegion.Bounds.Height < 380;
-        HeroMark.Width = compact ? 190 : narrow ? 230 : 250;
-        HeroMark.Height = Snap(compact ? 106 : 178);
-        HeroMark.Margin = new Thickness(narrow ? 20 : 28, compact ? 8 : 22, 0, 0);
-        NewsCard.Width = narrow || compact ? 300 : 350;
+        var compact = Bounds.Height < 560;
+        var width = Math.Ceiling(Math.Max(Bounds.Width * 1.17, Bounds.Height * 16 / 9));
+        HeroPosterImage.Width = HeroVideoImage.Width = width;
+        HeroPosterImage.Height = HeroVideoImage.Height = Math.Ceiling(width * 9 / 16);
+        HomeNav.Padding = InstallationNav.Padding = SettingsNav.Padding = new Thickness(narrow ? 12 : 20, 0);
+        UpdateProfileWidth();
+        ProfileLabel.FontSize = Bounds.Width < 730 ? 11 : 13;
+        HomeView.Margin = new Thickness(narrow ? 28 : 52, 0, narrow ? 24 : 36, compact ? 8 : 22);
+        var available = HomeView.Bounds.Height;
+        LaunchPanel.Width = narrow ? 282 : 324;
+        HeroMark.Height = Snap(Math.Clamp((available - 240) * .78, 58, 224));
+        HeroMark.Margin = new Thickness(0, 0, 0, compact ? 12 : available < 480 ? 16 : 24);
+        CommunityLinks.IsVisible = available >= 344;
+        NewsCard.Width = narrow ? 258 : 298;
         NewsCard.Height = Snap(NewsCard.Width / 2.24);
-        NewsCard.Margin = new Thickness(narrow ? 20 : 28, 0, 0, 22);
-        ProfileButton.Width = Snap(narrow ? 214 : 234);
-        ProfileButton.Margin = new Thickness(0, 0, narrow ? 20 : 28, 22);
-        InstallationView.Margin = new Thickness(narrow ? 20 : 28, 24, narrow ? 20 : 28, 20);
-        LaunchPanel.Margin = new Thickness(narrow ? 20 : 28, 0, narrow ? 20 : 28, Bounds.Height < 560 ? 12 : 18);
-        LaunchLayout.ColumnDefinitions[1].Width = new GridLength(narrow ? 264 : 290);
+        InstallationView.Margin = narrow || compact ? new Thickness(24, 14, 24, 14) : new Thickness(38, 24, 38, 24);
+        SettingsView.Margin = narrow || compact ? new Thickness(20, 14, 20, 14) : new Thickness(32, 22, 32, 22);
+        SettingsTabs.Width = Bounds.Width < 730 ? 158 : 184;
         UpdateEditionLayout();
     }
+
     private void UpdateEditionLayout()
     {
-        if (EditionGrid is null || InstallationContent.Bounds.Width <= 0) return;
-        var height = EditionGrid.Bounds.Height > 0 ? EditionGrid.Bounds.Height : 300;
-        var count = _launcher.StaffAllowed ? 3 : 2;
-        EditionGrid.ColumnDefinitions[3].Width = new GridLength(_launcher.StaffAllowed ? 16 : 0);
-        EditionGrid.ColumnDefinitions[4].Width = _launcher.StaffAllowed ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        EditionGrid.Width = Snap(Math.Min(InstallationContent.Bounds.Width, count * Math.Max(160, height * .82) + (count - 1) * 16));
-        var cardWidth = (EditionGrid.Width - (count - 1) * 16) / count;
-        DestinyTitle.FontSize = LiteTitle.FontSize = StaffTitle.FontSize = cardWidth < 180 ? 19 : cardWidth < 210 ? 21 : 26;
+        if (EditionGrid is null) return;
+        EditionGrid.ColumnDefinitions[3].Width = new GridLength(StaffButton.IsVisible ? 16 : 0);
+        EditionGrid.ColumnDefinitions[4].Width = StaffButton.IsVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        var compact = EditionGrid.Bounds.Height < 190 || (StaffButton.IsVisible && Bounds.Width < 860);
+        DestinyTitle.FontSize = LiteTitle.FontSize = StaffTitle.FontSize = compact ? 21 : 30;
+        DestinyCaption.Margin = LiteCaption.Margin = StaffCaption.Margin = new Thickness(compact ? 14 : 24);
+        DestinyCategory.IsVisible = LiteCategory.IsVisible = StaffCategory.IsVisible = EditionGrid.Bounds.Height > 162;
     }
     private double Snap(double value) => Math.Round(value * RenderScaling, MidpointRounding.ToEven) / RenderScaling;
 
     private void Destiny_Click(object? sender, RoutedEventArgs e) => Select(PackEdition.Destiny);
     private void Lite_Click(object? sender, RoutedEventArgs e) => Select(PackEdition.DestinyLite);
-    private async void Staff_Click(object? sender, RoutedEventArgs e)
+    private void Staff_Click(object? sender, RoutedEventArgs e)
     {
-        if (_isBusy) return;
-        await RefreshDiscordAsync();
-        if (_launcher.StaffAllowed) Select(PackEdition.DestinyStaff);
+        if (_launcher.StaffVisible) Select(PackEdition.DestinyStaff);
     }
     private void Select(PackEdition edition)
     {
         if (_isBusy) return;
-        try { _launcher.SelectEdition(edition); UpdateVersions(); UpdateReadyStatus(); }
+        try { _launcher.SelectEdition(edition); _catalogError = _launcher.CatalogErrors.GetValueOrDefault(edition); UpdateVersions(); UpdateReadyStatus(); }
         catch (Exception ex) { SetStatus("No se pudo cambiar la edición", ex.Message, true); }
     }
     private string InstancePath(PackEdition? edition = null) => _launcher.Paths.Instance((edition ?? _launcher.Settings.SelectedEdition) switch { PackEdition.DestinyLite => "destiny-lite", PackEdition.DestinyStaff => "destiny-staff", _ => "destiny" });
-    private string InstalledVersion(PackEdition? edition = null)
-    {
-        var slug = (edition ?? _launcher.Settings.SelectedEdition) == PackEdition.DestinyLite ? "destiny-lite" : "destiny";
-        try
-        {
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(InstancePath(edition), "destiny-installed.json")));
-            return document.RootElement.TryGetProperty("Version", out var value) ? value.GetString() ?? "" : "";
-        }
-        catch { return ""; }
-    }
+    private string InstalledVersion(PackEdition? edition = null) => _launcher.InstalledVersion(edition ?? _launcher.Settings.SelectedEdition);
+
     private void UpdateVersions()
     {
         var lite = _launcher.Settings.SelectedEdition == PackEdition.DestinyLite;
         var staff = _launcher.Settings.SelectedEdition == PackEdition.DestinyStaff;
         var destiny = !lite && !staff;
+        EditionArtwork.Source = EditionEmblem(_launcher.Settings.SelectedEdition);
         EditionText.Text = staff ? "Destiny Staff" : lite ? "Destiny Lite" : "Destiny";
         InstallEdition.Text = EditionText.Text;
-        var current = InstalledVersion();
+        var fullVersion = InstalledVersion(PackEdition.Destiny);
+        var liteVersion = InstalledVersion(PackEdition.DestinyLite);
+        var staffVersion = InstalledVersion(PackEdition.DestinyStaff);
+        var current = staff ? staffVersion : lite ? liteVersion : fullVersion;
         var latest = _catalog.TryGetValue(_launcher.Settings.SelectedEdition, out var item) ? item.Version : _checkingCatalog ? "Consultando…" : "No disponible";
-        PackInstalledVersionText.Text = InstallInstalledVersion.Text = string.IsNullOrEmpty(current) ? "No instalado" : current;
-        PackLatestVersionText.Text = InstallLatestVersion.Text = latest;
-        PackStateText.Text = string.IsNullOrEmpty(current) ? "Sin instalar" : current == latest ? "Actualizado" : _catalogError is null ? "Actualización disponible" : "Sin verificar";
-        PackStateText.Foreground = Brush(string.IsNullOrEmpty(current) ? "#B3AC9E" : "#B3C09A");
-        PrimaryLabel.Text = InstallPrimaryLabel.Text = _isBusy ? "PREPARANDO…" : _checkingCatalog ? "COMPROBANDO" : string.IsNullOrEmpty(current) ? (_catalogError is null ? "INSTALAR" : "REINTENTAR") : current == latest || !_catalog.ContainsKey(_launcher.Settings.SelectedEdition) ? "JUGAR" : "ACTUALIZAR";
+        InstallInstalledVersion.Text = string.IsNullOrEmpty(current) ? "No instalado" : current;
+        InstallLatestVersion.Text = latest;
+        var presentation = LauncherPresentation.Describe(current, item?.Check, _checkingCatalog, CatalogMessage, false,
+            LinuxLauncherService.CanPlayInstalled(_catalogError));
+        PackStateText.Text = presentation.State;
+        PackStateText.Foreground = Brush(presentation.Tone == "Success" ? "#8EE0B7" : "#FFCE7F");
+        VersionText.Text = $"Minecraft {item?.MinecraftVersion ?? _launcher.Settings.MinecraftVersion} · Fabric";
+        var versions = string.IsNullOrEmpty(current) ? item?.Version
+            : item is null || item.Version == current ? current : $"{current} → {item.Version}";
+        VersionSummary.Text = string.IsNullOrEmpty(versions) ? "" : $"·   {versions}";
+        InstallSummary.IsVisible = !_isBusy && !Confirmation.IsVisible;
+        ManageInstallations.IsEnabled = DiscordAccessButton.IsEnabled = !_isBusy && !_checkingCatalog;
+        ToolTip.SetTip(VersionSummary, versions);
+        EditionSelector.IsEnabled = !_isBusy;
+        PrimaryLabel.Text = InstallPrimaryLabel.Text = _isBusy ? "PREPARANDO…" : presentation.Action;
+        PrimaryIcon.IsVisible = !_isBusy && !_checkingCatalog;
+        PrimaryIcon.Data = Geometry.Parse(PrimaryLabel.Text == "JUGAR" ? "M1 0 L17 9 L1 18 Z" : "M7 0 H11 V8 H16 L9 15 L2 8 H7Z M0 16H18V18H0Z");
         PrimaryButton.IsEnabled = InstallPrimaryButton.IsEnabled = GameOptionsButton.IsEnabled = !_isBusy && !_checkingCatalog;
         InstallationPathText.Text = _launcher.Paths.GameDirectory;
         ToolTip.SetTip(InstallationPathText, InstallationPathText.Text);
         OpenInstallationFolderButton.IsEnabled = !_isBusy && Directory.Exists(_launcher.Paths.GameDirectory);
         DestinyButton.Classes.Set("selected", destiny); LiteButton.Classes.Set("selected", lite); StaffButton.Classes.Set("selected", staff);
-        StaffButton.IsVisible = _launcher.StaffAllowed;
+        StaffButton.IsVisible = _launcher.StaffVisible;
+        UpdateEditionLayout();
+        StaffLock.IsVisible = StaffButton.IsVisible && !_launcher.StaffAllowed;
+        HomeStaffLock.IsVisible = staff && StaffLock.IsVisible;
+        ToolTip.SetTip(StaffButton, StaffLock.IsVisible ? StaffLaunch.LockedHint : null);
+        ToolTip.SetTip(HomeStaffLock, HomeStaffLock.IsVisible ? StaffLaunch.LockedHint : null);
         DestinyTick.IsVisible = DestinyAccent.IsVisible = destiny;
         LiteTick.IsVisible = LiteAccent.IsVisible = lite;
         StaffTick.IsVisible = StaffAccent.IsVisible = staff;
         DestinyArtwork.Opacity = destiny ? 1 : .8; LiteArtwork.Opacity = lite ? 1 : .8; StaffArtwork.Opacity = staff ? 1 : .8;
-        DestinyState.Foreground = Brush(destiny ? "#E2C58B" : "#B3AC9E"); LiteState.Foreground = Brush(lite ? "#E2C58B" : "#B3AC9E"); StaffState.Foreground = Brush(staff ? "#E2C58B" : "#B3AC9E");
-        DestinyRing.Background = Brush(destiny ? "#E2C58B" : "#A010110E"); LiteRing.Background = Brush(lite ? "#E2C58B" : "#A010110E"); StaffRing.Background = Brush(staff ? "#E2C58B" : "#A010110E");
-        DestinyRing.BorderBrush = Brush(destiny ? "#E2C58B" : "#B0C6B68E"); LiteRing.BorderBrush = Brush(lite ? "#E2C58B" : "#B0C6B68E"); StaffRing.BorderBrush = Brush(staff ? "#E2C58B" : "#B0C6B68E");
-        DestinyState.Text = string.IsNullOrEmpty(InstalledVersion(PackEdition.Destiny)) ? "Sin instalar" : "Instalada · " + InstalledVersion(PackEdition.Destiny);
-        LiteState.Text = string.IsNullOrEmpty(InstalledVersion(PackEdition.DestinyLite)) ? "Sin instalar" : "Instalada · " + InstalledVersion(PackEdition.DestinyLite);
-        StaffState.Text = string.IsNullOrEmpty(InstalledVersion(PackEdition.DestinyStaff)) ? "Sin instalar" : "Instalada · " + InstalledVersion(PackEdition.DestinyStaff);
+        DestinyState.Foreground = destiny ? GoldLetter : Brush("#BDC2CD"); LiteState.Foreground = lite ? GoldLetter : Brush("#BDC2CD"); StaffState.Foreground = staff ? GoldLetter : Brush("#BDC2CD");
+        DestinyRing.Background = Brush(destiny ? "#F3D176" : "#A010110E"); LiteRing.Background = Brush(lite ? "#F3D176" : "#A010110E"); StaffRing.Background = Brush(staff ? "#F3D176" : "#A010110E");
+        DestinyRing.BorderBrush = Brush(destiny ? "#F3D176" : "#B0C6B68E"); LiteRing.BorderBrush = Brush(lite ? "#F3D176" : "#B0C6B68E"); StaffRing.BorderBrush = Brush(staff ? "#F3D176" : "#B0C6B68E");
+        static string Caption(string version) => string.IsNullOrEmpty(version) ? "Sin instalar" : "Instalada · " + version;
+        DestinyState.Text = Caption(fullVersion);
+        LiteState.Text = Caption(liteVersion);
+        StaffState.Text = Caption(staffVersion);
     }
 
     private async void Refresh_Click(object? sender, RoutedEventArgs e) => await RefreshCatalogAsync();
@@ -362,7 +470,7 @@ public sealed partial class MainWindow : Window
     {
         if (_checkingCatalog || _uiLifetime.IsCancellationRequested) return;
         _checkingCatalog = true; _catalogError = null;
-        SetStatus("Comprobando modpack", "Buscando la versión disponible…");
+        SetStatus("", "");
         Progress.IsVisible = Progress.IsIndeterminate = true;
         RetryCheckButton.IsVisible = false;
         UpdateVersions();
@@ -370,9 +478,10 @@ public sealed partial class MainWindow : Window
         {
             if (!_discordChecked && !App.IsVisualAudit) await RefreshDiscordAsync();
             _catalog = (await _launcher.RefreshCatalogAsync(_uiLifetime.Token)).ToDictionary(entry => entry.Edition);
+            _catalogError = _launcher.CatalogErrors.GetValueOrDefault(_launcher.Settings.SelectedEdition);
         }
         catch (OperationCanceledException) when (_uiLifetime.IsCancellationRequested) { }
-        catch (Exception ex) { _catalogError = ex.Message; }
+        catch (Exception ex) { _catalogError = ex; }
         finally
         {
             _checkingCatalog = false; Progress.IsVisible = false;
@@ -382,76 +491,124 @@ public sealed partial class MainWindow : Window
     private void UpdateReadyStatus()
     {
         RetryCheckButton.IsVisible = _catalogError is not null;
-        if (_catalogError is not null) SetStatus("No se pudo comprobar el modpack", _catalogError, true);
+        if (CatalogMessage is { } error) SetStatus("No se pudo comprobar el modpack", error, true);
         else SetStatus("", "");
     }
 
     private async void Install_Click(object? sender, RoutedEventArgs e)
     {
         if (_isBusy) return;
-        if (_page == "home" && string.IsNullOrEmpty(InstalledVersion())) { ShowPage("installation"); return; }
-        if (!LauncherConfig.ValidPlayerName(_launcher.Settings.PlayerName)) { await ShowProfileDialogAsync(); return; }
-        if (_catalogError is not null && string.IsNullOrEmpty(InstalledVersion())) { await RefreshCatalogAsync(); return; }
-        ShowPage("home");
-        await LaunchAsync();
-    }
-    private async Task LaunchAsync()
-    {
-        if (_isBusy) return;
         if (_launcher.Settings.SelectedEdition == PackEdition.DestinyStaff)
         {
             await RefreshDiscordAsync();
-            if (!_launcher.StaffAllowed) { await InformAsync("Destiny Staff", "Tu cuenta de Discord no tiene acceso a este modpack."); return; }
+            if (!_launcher.StaffAllowed)
+            {
+                await InformAsync("Autorización de Discord", StaffLaunch.Denial(_discord.Access != null, _discord.HasCredentialMarker));
+                return;
+            }
+            if (_isBusy || _launcher.Settings.SelectedEdition != PackEdition.DestinyStaff) return;
         }
+        if (_page == "home" && string.IsNullOrEmpty(InstalledVersion())) { ShowPage("installation"); return; }
+        if (_catalogError is not null && (string.IsNullOrEmpty(InstalledVersion()) || !LinuxLauncherService.CanPlayInstalled(_catalogError))) { await RefreshCatalogAsync(); return; }
+        var installOnly = LauncherPresentation.NeedsInstall(InstalledVersion(), _catalog.GetValueOrDefault(_launcher.Settings.SelectedEdition)?.Check);
+        ShowPage("home");
+        await LaunchAsync(installOnly);
+    }
+    private async Task LaunchAsync(bool installOnly)
+    {
+        if (_isBusy) return;
         var signedIn = !string.IsNullOrWhiteSpace(_launcher.Settings.MicrosoftAccountId);
-        if (!signedIn && !LauncherConfig.ValidPlayerName(_launcher.Settings.PlayerName))
+        if (!installOnly && !signedIn && !LauncherConfig.ValidPlayerName(_launcher.Settings.PlayerName))
         {
             await ShowProfileDialogAsync(); return;
         }
         SetBusy(true, "Preparando el modpack y Java…");
-        _launchDownload = new LaunchDownloadInfo();
+        _launchDownload = new LaunchDownloadInfo(installOnly);
         RenderLaunchSteps(_launchDownload.Steps);
         var sessions = new LocalSessions(_launcher.Paths);
-        var attempt = sessions.Begin(_launcher.Settings, EditionText.Text ?? "Destiny");
+        var attempt = installOnly ? null : sessions.Begin(_launcher.Settings, EditionText.Text ?? "Destiny");
         var result = "Error de arranque";
         int? recordedExit = null;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_uiLifetime.Token);
         using var presenceStop = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
-        _packCancellation = cancellation;
-        CancelDownloadButton.IsEnabled = true;
+        var progress = BeginControl(cancellation);
         ProfileConfigurationAccessException? fileAccessError = null;
         var gameStarted = false;
         try
         {
+            if (attempt is null)
+            {
+                var edition = _launcher.Settings.SelectedEdition;
+                var fresh = string.IsNullOrEmpty(InstalledVersion());
+                var manifest = await _launcher.InstallGameAsync(edition, progress, cancellation.Token);
+                _catalog = new Dictionary<PackEdition, PackCatalogEntry>(_catalog)
+                {
+                    [edition] = new(edition, EditionText.Text ?? "Destiny", manifest.Version, manifest.MinecraftVersion, manifest.JavaVersion)
+                        { Check = new PackUpdateCheck(manifest, [], [], []) }
+                };
+                _catalogError = null;
+                SetStatus(fresh ? "Instalación completada" : "Modpack actualizado", "Pulsa Jugar cuando quieras empezar.");
+                return;
+            }
             var presenceReady = _presence.BeginPlayAsync(_launcher.Paths, _launcher.Settings.DiscordRichPresence, presenceStop.Token);
-            var progress = new Progress<(string status, double value)>(SetDownloadProgress);
+            await presenceReady;
+            cancellation.Token.ThrowIfCancellationRequested();
             using var session = signedIn
                 ? await _launcher.LaunchMicrosoftAsync(_launcher.Settings.SelectedEdition, progress, cancellation.Token)
                 : await _launcher.LaunchOfflineAsync(_launcher.Settings.SelectedEdition, _launcher.Settings.PlayerName, progress, cancellation.Token);
-            await presenceReady;
-            gameStarted = true;
-            CancelDownloadButton.IsVisible = false;
-            SetStatus("Minecraft se está ejecutando", "");
-            if (!session.Process.HasExited)
+            try
             {
-                _gameRunning = true;
-                attempt.GameStarted();
-                var rules = _presence.Rules(_launcher.Paths);
-                SetPresence(rules.Game);
-                session.ObservePresence(rules, SetPresence);
-                Hide();
+                PauseDownloadButton.IsVisible = false;
+                PrimaryLabel.Text = "INICIANDO…";
+                SetStatus("Iniciando Minecraft", "");
+                Progress.IsIndeterminate = true;
+                var ready = await LinuxGameWindow.WaitAsync(session.Process, _launcher.Settings.WindowMode, _launcher.Paths.GameDirectory, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                LaunchSteps.IsVisible = Progress.IsVisible = false;
+                if (!session.Process.HasExited && ready)
+                {
+                    gameStarted = _gameRunning = true;
+                    CancelDownloadButton.IsVisible = false;
+                    attempt.GameStarted();
+                    PrimaryLabel.Text = "EN PARTIDA";
+                    SetStatus("Minecraft se está ejecutando", "");
+                    var rules = _presence.Rules(_launcher.Paths);
+                    SetPresence(rules.Game);
+                    session.ObservePresence(rules, SetPresence);
+                    Hide();
+                }
+                else if (!session.Process.HasExited)
+                {
+                    PrimaryLabel.Text = "SIN VENTANA";
+                    SetStatus("Minecraft sigue iniciando", "El juego todavía no ha mostrado una ventana.", true);
+                }
+                await session.Process.WaitForExitAsync(ready ? _uiLifetime.Token : cancellation.Token);
             }
-            try { await session.Process.WaitForExitAsync(_uiLifetime.Token); }
-            finally { attempt.GameClock?.Stop(); if (session.Process.HasExited) await session.CompleteAsync(); }
+            catch when (!gameStarted)
+            {
+                try { await MinecraftGameSession.StopStartupAsync(session.Process); }
+                catch (Exception) when (!session.Process.HasExited)
+                {
+                    SetStatus("No se pudo detener Minecraft", "Cierra la ventana del juego para continuar.", true);
+                    await session.Process.WaitForExitAsync();
+                }
+                throw;
+            }
+            finally
+            {
+                attempt.GameClock?.Stop();
+                if (!session.Process.HasExited) await session.Process.WaitForExitAsync();
+                await session.CompleteAsync(aborted: !gameStarted && cancellation.IsCancellationRequested);
+            }
             recordedExit = session.Process.ExitCode;
             result = attempt.GameClock is null ? "Error de arranque" : recordedExit == 0 ? "Completado" : "Cerrado con error";
-            SetStatus(session.Process.ExitCode == 0 ? "" : $"Minecraft terminó con código {session.Process.ExitCode}.", "");
+            SetStatus(session.Process.ExitCode == 0 ? "" : $"Minecraft terminó con código {session.Process.ExitCode}.", "", session.Process.ExitCode != 0);
         }
         catch (OperationCanceledException) when (_uiLifetime.IsCancellationRequested) { result = "Interrumpido"; }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { result = "Cancelado"; SetStatus("Descarga cancelada", "Puedes volver a intentarlo cuando quieras."); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { result = "Cancelado"; SetStatus(installOnly ? "Instalación cancelada" : "Inicio cancelado", "Puedes volver a intentarlo cuando quieras."); }
         catch (Exception ex)
         {
-            SetStatus("No se pudo iniciar Minecraft", ex.Message, true);
+            SetStatus(installOnly ? "No se pudo completar la instalación" : "No se pudo iniciar Minecraft", ex.Message, true);
             if (!gameStarted && ex is ProfileConfigurationAccessException access) fileAccessError = access;
         }
         finally
@@ -459,7 +616,7 @@ public sealed partial class MainWindow : Window
             presenceStop.Cancel();
             _gameRunning = false;
             _gameLinkAlert?.Close();
-            sessions.Finish(attempt, result, recordedExit);
+            if (attempt is not null) sessions.Finish(attempt, result, recordedExit);
             _packCancellation = null;
             if (!_uiLifetime.IsCancellationRequested)
             {
@@ -471,6 +628,34 @@ public sealed partial class MainWindow : Window
         if (!_uiLifetime.IsCancellationRequested && fileAccessError is not null) await ShowFileAccessFailureAsync(fileAccessError);
     }
 
+    private void SettingsTab_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tab }) SelectSettingsTab(tab);
+    }
+
+    private void SelectSettingsTab(string tab)
+    {
+        GameTab.Classes.Set("selected", GameSettings.IsVisible = tab == "Game");
+        PerformanceTab.Classes.Set("selected", PerformanceSettings.IsVisible = tab == "Performance");
+        AccountsTab.Classes.Set("selected", AccountSettings.IsVisible = tab == "Accounts");
+        SettingsScroll.ScrollToHome();
+    }
+
+    private void LoadEditionSettings()
+    {
+        var settings = _launcher.Settings;
+        SettingsEdition.Text = $"{EditionText.Text}   ·   Minecraft {settings.MinecraftVersion}";
+        InstallDirectorySuffix.Text = Path.DirectorySeparatorChar + Path.GetFileName(InstancePath());
+        ToolTip.SetTip(InstallDirectorySuffix, InstallDirectorySuffix.Text);
+        DownloadMapToggle.IsChecked = settings.DownloadsMap(settings.SelectedEdition);
+        if (_page == "settings")
+        {
+            var bytes = DataPackageService.InstalledBytes(_launcher.Paths.GameDirectory);
+            MapHint.Text = (bytes > 0 ? $"El mapa ocupa {bytes / 1_048_576d:0} MB en este equipo" : "El tamaño depende del mundo")
+                + ". Sin él, el juego lo genera poco a poco.";
+        }
+    }
+
     private void LoadSettings()
     {
         _settingsLoaded = false;
@@ -478,13 +663,19 @@ public sealed partial class MainWindow : Window
         RefreshDiscordStatus();
         _installationFolderName = LauncherPaths.InstallationFolderName(settings.InstallDirectory);
         InstallDirectory.Text = LauncherPaths.InstallationBaseDirectory(settings.InstallDirectory);
-        InstallDirectorySuffix.Text = Path.DirectorySeparatorChar + _installationFolderName;
+        LoadEditionSettings();
         RamSlider.Maximum = Math.Max(1, MemoryPolicy.System.MaximumGb);
+        RamHint.Text = $"Puedes asignar entre 1 y {RamSlider.Maximum:0} GB de RAM en este equipo.";
         RamSlider.Value = Math.Clamp(settings.RamGb, 1, RamSlider.Maximum);
         RamValue.Text = ((int)RamSlider.Value).ToString();
+        RamWarningTitle.Text = MemoryPolicy.HighAllocationTitle;
+        RamWarningBody.Text = MemoryPolicy.HighAllocationHint;
+        RamWarning.IsVisible = MemoryPolicy.System.IsHighAllocation(settings.RamGb);
         JavaArguments.Text = settings.JavaArguments;
         MultiAccountToggle.IsChecked = settings.MultiAccountEnabled;
         AutoJoinToggle.IsChecked = settings.AutoJoinServer;
+        BetaUpdatesToggle.IsChecked = settings.BetaUpdates;
+        IntroSoundToggle.IsChecked = settings.IntroSoundEnabled;
         DiscordPresenceToggle.IsChecked = settings.DiscordRichPresence;
         GameWidth.Text = settings.GameWidth.ToString(); GameHeight.Text = settings.GameHeight.ToString();
         _windowMode = settings.WindowMode;
@@ -498,6 +689,9 @@ public sealed partial class MainWindow : Window
         return InstallDirectory.Text != LauncherPaths.InstallationBaseDirectory(settings.InstallDirectory)
             || RamValue.Text != settings.RamGb.ToString() || JavaArguments.Text != settings.JavaArguments
             || (MultiAccountToggle.IsChecked == true) != settings.MultiAccountEnabled || (AutoJoinToggle.IsChecked == true) != settings.AutoJoinServer
+            || (DownloadMapToggle.IsChecked == true) != settings.DownloadsMap(settings.SelectedEdition)
+            || (BetaUpdatesToggle.IsChecked == true) != settings.BetaUpdates
+            || (IntroSoundToggle.IsChecked == true) != settings.IntroSoundEnabled
             || (DiscordPresenceToggle.IsChecked == true) != settings.DiscordRichPresence
             || _windowMode != settings.WindowMode || GameWidth.Text != settings.GameWidth.ToString() || GameHeight.Text != settings.GameHeight.ToString();
     }
@@ -519,7 +713,11 @@ public sealed partial class MainWindow : Window
     }
     private void RamValue_Changed(object? sender, TextChangedEventArgs e)
     {
-        if (!_settingsLoaded || _syncingRam || !int.TryParse(RamValue.Text, out var value)) return;
+        if (!_settingsLoaded) return;
+        var valid = int.TryParse(RamValue.Text, out var value);
+        RamWarning.IsVisible = valid && MemoryPolicy.System.IsHighAllocation(value);
+        if (SettingsValidation.Text == MemoryPolicy.System.Warning) SettingsValidation.IsVisible = false;
+        if (_syncingRam || !valid) return;
         _syncingRam = true; RamSlider.Value = Math.Clamp(value, 1, RamSlider.Maximum); _syncingRam = false;
         SettingsValidation.IsVisible = value > MemoryPolicy.System.MaximumGb;
         if (SettingsValidation.IsVisible) SettingsValidation.Text = MemoryPolicy.System.Warning;
@@ -536,17 +734,21 @@ public sealed partial class MainWindow : Window
             if (!int.TryParse(GameWidth.Text, out var width) || width is < 640 or > 7680) throw new InvalidOperationException("El ancho debe estar entre 640 y 7680 píxeles.");
             if (!int.TryParse(GameHeight.Text, out var height) || height is < 360 or > 4320) throw new InvalidOperationException("El alto debe estar entre 360 y 4320 píxeles.");
             DestinyLauncher.Services.JavaArguments.ValidateMemoryOverrides(JavaArguments.Text ?? "");
-            var settings = _launcher.Settings;
+            var settings = _launcher.CopySettings();
+            if ((DownloadMapToggle.IsChecked == true) != settings.DownloadsMap(settings.SelectedEdition))
+                settings.DownloadMapPackages[settings.SelectedEdition] = DownloadMapToggle.IsChecked == true;
             settings.InstallDirectory = Path.Combine(Path.GetFullPath(path), _installationFolderName);
             settings.RamGb = ram; settings.JavaArguments = JavaArguments.Text ?? "";
             settings.MultiAccountEnabled = MultiAccountToggle.IsChecked == true; settings.AutoJoinServer = AutoJoinToggle.IsChecked == true;
+            settings.BetaUpdates = BetaUpdatesToggle.IsChecked == true;
+            settings.IntroSoundEnabled = IntroSoundToggle.IsChecked == true;
             settings.DiscordRichPresence = DiscordPresenceToggle.IsChecked == true;
             settings.WindowMode = _windowMode; settings.GameWidth = width; settings.GameHeight = height;
-            _launcher.SetInstallDirectory(settings.InstallDirectory); _launcher.SaveSettings();
+            _launcher.ApplySettings(settings);
             SetPresence();
-            SettingsValidation.IsVisible = false; LoadSettings(); ShowPage("home"); UpdateVersions(); RefreshProfile();
+            SettingsValidation.IsVisible = false; UpdateVersions(); LoadSettings(); ShowPage("home"); RefreshProfile();
             SetStatus("Ajustes guardados", "Se aplicarán a la próxima partida.");
-            StatusDot.Fill = Brush("#B3C09A");
+            StatusDot.Fill = Brush("#8EE0B7");
         }
         catch (Exception ex) { SettingsValidation.Text = ex.Message; SettingsValidation.IsVisible = true; }
     }
@@ -566,9 +768,11 @@ public sealed partial class MainWindow : Window
     private void SetBusy(bool busy, string? message = null)
     {
         _isBusy = busy; Progress.IsVisible = Progress.IsIndeterminate = busy;
+        HistoryButton.IsEnabled = ProfileButton.IsEnabled = SettingsNav.IsEnabled = InstallationNav.IsEnabled = !busy;
         if (!busy)
         {
-            CancelDownloadButton.IsVisible = LaunchSteps.IsVisible = false;
+            _control = null;
+            PauseDownloadButton.IsVisible = CancelDownloadButton.IsVisible = LaunchSteps.IsVisible = false;
             _launchDownload = null;
             TryOpenPendingSection();
         }
@@ -577,12 +781,15 @@ public sealed partial class MainWindow : Window
         UpdateVideo();
         UpdateNewsPlayback();
         if (message is not null) SetStatus(message, "");
+        else UpdateStatusVisibility();
     }
     private void SetDownloadProgress((string status, double value) update)
     {
         if (!_isBusy || _uiLifetime.IsCancellationRequested || _packCancellation?.IsCancellationRequested == true) return;
-        var downloading = update.status.StartsWith("Descargando modpack ·", StringComparison.Ordinal) || update.status.StartsWith("Descargando mods ·", StringComparison.Ordinal);
-        CancelDownloadButton.IsVisible = downloading && _packCancellation is not null;
+        if (_gameRunning || _control?.IsPaused == true) return;
+        _lastTransfer = update;
+        PrimaryLabel.Text = LauncherPresentation.ProgressAction(update.status);
+        PauseDownloadButton.IsVisible = _control != null && update.status.StartsWith("Descargando ", StringComparison.Ordinal) && update.status.Contains(" bytes");
         var value = LauncherPresentation.Progress(update.status, update.value);
         Progress.IsIndeterminate = value is null;
         if (value is double ratio) Progress.Value = ratio;
@@ -590,18 +797,73 @@ public sealed partial class MainWindow : Window
         if (_launchDownload is { } stages) RenderLaunchSteps(stages.Steps);
         if (update.status != LaunchDownloadInfo.MapSkipped) SetStatus(LauncherPresentation.ProgressStatus(update.status), detail);
     }
+    private LaunchControl BeginControl(CancellationTokenSource cancellation)
+    {
+        _packCancellation = cancellation;
+        CancelDownloadButton.IsVisible = CancelDownloadButton.IsEnabled = true;
+        PauseDownloadButton.Content = "Pausar";
+        PauseDownloadButton.IsVisible = false;
+        return _control = new LaunchControl(update =>
+        {
+            if (_packCancellation == cancellation) SetDownloadProgress(update);
+        }, async bytes => !await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync("Descarga cancelada",
+            LaunchControl.CleanupMessage(bytes), "Eliminar", "Conservar")));
+    }
+
+    private void PauseDownload_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_control is not { } control || _packCancellation?.IsCancellationRequested != false) return;
+        if (control.IsPaused)
+        {
+            control.Resume();
+            PauseDownloadButton.Content = "Pausar";
+            SetDownloadProgress(control.Latest);
+        }
+        else
+        {
+            control.Pause(_lastTransfer);
+            if (_launchDownload is { } stages)
+            {
+                stages.Pause();
+                RenderLaunchSteps(stages.Steps);
+            }
+            PauseDownloadButton.Content = "Reanudar";
+            PrimaryLabel.Text = "EN PAUSA";
+            SetStatus("Descarga en pausa", LauncherPresentation.ProgressStatus(_lastTransfer.status));
+        }
+    }
     private void CancelDownload_Click(object? sender, RoutedEventArgs e)
     {
-        CancelDownloadButton.IsEnabled = false;
-        _packCancellation?.Cancel();
-        SetStatus("Cancelando descarga…", "");
+        if (_packCancellation is not { IsCancellationRequested: false } cancellation) return;
+        CancelDownloadButton.IsEnabled = PauseDownloadButton.IsVisible = false;
+        LaunchSteps.IsVisible = false;
+        PrimaryLabel.Text = "CANCELANDO…";
+        SetStatus("Cancelando…", "Esperando a que termine la limpieza.");
+        cancellation.Cancel();
     }
+    private void UpdateStatusVisibility()
+    {
+        _confirmationTimer.Stop();
+        var hasMessage = !string.IsNullOrEmpty(StatusText.Text) || !string.IsNullOrEmpty(StatusDetail.Text);
+        StatusFooter.IsVisible = _page != "settings" && (_isBusy || (_warning && hasMessage));
+        Confirmation.IsVisible = _page == "home" && !_isBusy && !_warning && hasMessage;
+        InstallSummary.IsVisible = !_isBusy && !Confirmation.IsVisible;
+        if (!Confirmation.IsVisible) return;
+        Confirmation.Text = StatusText.Text;
+        ToolTip.SetTip(Confirmation, string.IsNullOrEmpty(StatusDetail.Text) ? StatusText.Text : StatusDetail.Text);
+        _confirmationTimer.Start();
+    }
+
+
     private void SetStatus(string title, string detail, bool warning = false)
     {
+        _warning = warning;
         StatusText.Text = title; StatusDetail.Text = detail;
-        StatusDot.Fill = Brush(warning ? "#D7B779" : "#C6A362");
-        StatusFooter.IsVisible = _page != "settings" && (!string.IsNullOrEmpty(title) || !string.IsNullOrEmpty(detail) || _isBusy);
+        StatusDetail.IsVisible = !string.IsNullOrEmpty(detail);
+        StatusDot.Fill = Brush(warning ? "#D7B779" : "#DFB750");
+        UpdateStatusVisibility();
     }
+    private IBrush GoldLetter => (IBrush)this.FindResource("GoldLetter")!;
     private static SolidColorBrush Brush(string color) => new(Color.Parse(color));
 }
 

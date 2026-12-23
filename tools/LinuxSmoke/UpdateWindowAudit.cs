@@ -7,7 +7,7 @@ using DestinyLauncher.Services;
 
 internal static class UpdateWindowAudit
 {
-    internal static int Run()
+    internal static int Run(string output)
     {
         AvaloniaSynchronizationContext.InstallIfNeeded();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -16,7 +16,7 @@ internal static class UpdateWindowAudit
         {
             try
             {
-                await CheckAsync();
+                await CheckAsync(output);
                 Console.WriteLine("PASS: release notes, cancel during download, authorization retry, protected installation and automatic restart.");
                 exit = 0;
             }
@@ -27,20 +27,33 @@ internal static class UpdateWindowAudit
         return exit;
     }
 
-    private static async Task CheckAsync()
+    private static async Task CheckAsync(string output)
     {
-        var release = new LauncherRelease(1, "1.3.2", "linux-x64", "", 80 * 1024 * 1024, "", ["Nota de prueba"]);
+        var release = new LauncherRelease(1, "1.3.2", "linux-x64", "", 80 * 1024 * 1024, "", ["Nuevo diseño para el launcher y su instalador.", "Control de las descargas y del arranque del juego.", "Acceso más rápido a tus cuentas e instalaciones."]);
+        async Task Capture(Window dialog, string state)
+        {
+            await Task.Delay(120);
+            var target = (Control)dialog.Content!;
+            var size = target.Bounds.Size;
+            using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(
+                new Avalonia.PixelSize((int)size.Width, (int)size.Height), new Avalonia.Vector(96, 96));
+            bitmap.Render(target);
+            bitmap.Save(Path.Combine(output, $"update-{state}.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        }
         var downloadCancelled = false;
         var cancelled = new UpdateWindow(new Version(1, 3, 1), release,
-            async (_, token) =>
+            async (progress, token) =>
             {
+                progress.Report(.56);
                 try { await Task.Delay(Timeout.Infinite, token); }
                 catch (OperationCanceledException) { downloadCancelled = true; throw; }
                 throw new InvalidOperationException();
             }, _ => throw new InvalidOperationException("Installation ran after cancellation"), () => throw new InvalidOperationException("Unexpected restart"));
         cancelled.Show();
         var cancelClosed = Closed(cancelled);
+        await Capture(cancelled, "ready");
         Click(cancelled, "UpdateButton");
+        await Capture(cancelled, "downloading");
         Click(cancelled, "CancelButton");
         await cancelClosed;
         Check(downloadCancelled && !cancelled.Restarted, "Cancel must stop the download before installation");
@@ -66,8 +79,10 @@ internal static class UpdateWindowAudit
         Check(window.FindControl<ItemsControl>("ChangelogItems")!.ItemsSource!.Cast<string>().SequenceEqual(release.Changelog!),
             "Dialog must show the changelog");
         Click(window, "UpdateButton");
+        await Capture(window, "error");
         Check(window.FindControl<TextBlock>("Status")!.Text == "Autorización cancelada" && restarts == 0, "Authorization denial must allow retry");
         Click(window, "UpdateButton");
+        await Capture(window, "installing");
         window.Close();
         Check(window.IsVisible && downloads == 1 && attempts == 2 && restarts == 0, "Retry uses the verified download and closing does not interrupt apt");
         installed.SetResult();

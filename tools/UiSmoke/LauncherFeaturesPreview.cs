@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using DestinyLauncher;
+using DestinyLauncher.Models;
 using DestinyLauncher.Services;
 
 internal static partial class Program
@@ -62,17 +63,31 @@ internal static partial class Program
         owner.EndAuditProgress();
         owner.Width = 1000;
         owner.Height = 620;
+        var emblems = new List<ImageSource>();
+        foreach (var edition in new[] { PackEdition.Destiny, PackEdition.DestinyLite, PackEdition.DestinyStaff })
+        {
+            owner.SetAuditState("", edition: edition);
+            await Idle();
+            var icon = Get<Image>(owner, "EditionArtwork");
+            Assert(icon.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: > 0 } && !emblems.Contains(icon.Source),
+                $"{edition} displays its own decoded emblem");
+            emblems.Add(icon.Source);
+            Capture(owner, $"home-{edition}", 1.5, Get<Button>(owner, "ManageInstallationButton"));
+        }
+        owner.SetAuditState("");
         var now = DateTimeOffset.Now;
         var summary = new LocalSessions.Summary(8750, 5, [
             new(Guid.NewGuid(), "", "Destiny", now.AddHours(-1), 3550, "Completado", 0),
             new(Guid.NewGuid(), "", "Destiny Lite", now.AddDays(-1), 5200, "Completado", 0),
-            new(Guid.NewGuid(), "", "Destiny", now.AddDays(-2), 12, "Error de arranque", 1)]);
+            new(Guid.NewGuid(), "", "Destiny Staff", now.AddDays(-2), 12, "Error de arranque", 1)]);
         var dialog = owner.CreateSessionsDialog(summary, "Jugador");
         dialog.Show();
         await Task.Delay(350);
         var historyTexts = Descendants<TextBlock>(dialog).Where(text => text.IsVisible).Select(text => text.Text).ToArray();
         Assert(historyTexts.Contains("2 h 25 min") && historyTexts.Contains("Sesiones iniciadas")
             && historyTexts.Contains("59 min 10 s") && historyTexts.Contains("Error de arranque (1)"), "Session summary and row results render independently");
+        Assert(Descendants<Image>(dialog).Where(i => i.DataContext is SessionHistoryRow)
+            .Select(i => i.Source).SequenceEqual(emblems), "History uses the same emblem as Home for each edition");
         Capture(dialog, "windows-sessions");
         Capture(dialog, "windows-sessions-150", 1.5);
         dialog.Close();

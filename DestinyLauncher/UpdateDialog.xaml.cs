@@ -20,11 +20,18 @@ internal partial class UpdateDialog : Window
         InitializeComponent();
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
-        CurrentVersion.Text = "v" + service.CurrentVersion.ToString(3);
+        CurrentVersion.Text = "v" + service.CurrentVersion;
         ReleaseVersion.Text = "Versión " + release.Version;
+        if (release.IsBeta)
+        {
+            ReleaseVersion.FontSize = 23;
+            CancelButton.Content = "Ahora no";
+        }
         DownloadSize.Text = $"{release.Size / 1048576d:F1} MB";
         ChangelogItems.ItemsSource = release.Changelog ?? [];
-        ChangelogSection.Visibility = release.Changelog is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        var hasNotes = release.Changelog is { Length: > 0 };
+        ChangelogSection.Visibility = hasNotes ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHint.Visibility = hasNotes ? Visibility.Collapsed : Visibility.Visible;
         Loaded += (_, _) => UpdateButton.Focus();
         Closed += (_, _) => { _closed = true; _cancel.Cancel(); _cancel.Dispose(); };
     }
@@ -61,12 +68,13 @@ internal partial class UpdateDialog : Window
         ProgressSection.Visibility = Visibility.Visible;
         Status.Text = "Descargando actualización";
         Status.Foreground = ProfileDialog.ResourceBrush("Muted");
+        DownloadProgress.Visibility = Visibility.Visible;
         DownloadProgress.Value = 0; Percentage.Text = "0 %";
         try
         {
             var installer = await _service.DownloadAsync(_release, new Progress<double>(value =>
             {
-                if (_closed || _closeRequested) return;
+                if (!_downloading || _closed || _closeRequested) return;
                 DownloadProgress.Value = value;
                 Percentage.Text = $"{value:P0}";
                 Status.Text = value < 1 ? "Descargando actualización" : "Verificando actualización…";
@@ -85,6 +93,7 @@ internal partial class UpdateDialog : Window
             Status.Text = ex is InvalidDataException ? ex.Message : "No se pudo descargar la actualización. Vuelve a intentarlo.";
             Status.Foreground = ProfileDialog.ResourceBrush("Error");
             Percentage.Text = "";
+            DownloadProgress.Visibility = Visibility.Collapsed;
             UpdateButton.IsEnabled = true;
             UpdateButton.Content = "Reintentar";
         }

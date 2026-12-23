@@ -86,7 +86,9 @@ La distribución futura de Lite se prepara en [Destiny-Dynasty/Modpack-Lite](htt
 
 Los colores y controles compartidos están en `DestinyLauncher/Themes/DestinyTheme.xaml`; los mensajes y acciones según el estado real están en `Models/LauncherPresentation.cs`. Las transiciones breves de `UiMotion.cs` consultan la preferencia de animación de Windows. La selección de variante solo persiste la elección y consulta el manifiesto; la descarga empieza con la acción principal.
 
-Inicio presenta el pack activo, el perfil y la acción principal. La selección de Destiny, Destiny Lite y, con autorización, Destiny Staff está en **Instalación**. Se abre desde la cabecera o pulsando la edición situada encima del botón principal. El reloj junto al perfil abre el historial local de partidas. En una primera instalación, el botón de Inicio abre esa sección antes de pedir el perfil o descargar archivos. Con un pack ya instalado, «Jugar» conserva el acceso directo al flujo habitual.
+Inicio presenta el pack activo, el perfil y la acción principal. La selección de Destiny, Destiny Lite y, con autorización, Destiny Staff está en **Instalación**. Se abre desde la cabecera o pulsando la edición situada encima del botón principal. El reloj junto al perfil abre el historial local de partidas.
+
+**Instalar** y **Actualizar** preparan Java, Minecraft, Fabric, los mods y el mapa según los ajustes. Terminan en **Jugar** sin abrir Minecraft, renovar credenciales ni crear una sesión en el historial. El perfil se pide al pulsar **Jugar** si hace falta.
 
 La cabecera muestra el emblema del árbol a 43 unidades de WPF. Inicio usa la marca Engaste con el árbol y las letras en oro labrado. El vídeo y el fondo estático comparten el mismo paisaje. El marco usa un radio de 18 px, con recorte del contenido y región nativa de `WindowChrome`.
 
@@ -126,7 +128,13 @@ En la parte inferior de Inicio se encuentran los enlaces a la [web oficial](http
 
 ## Novedades del launcher
 
-El carrusel de Inicio consume `https://destiny-dynasty.github.io/news.json`. La web y el feed se mantienen juntos en [Destiny-Dynasty/destiny-dynasty.github.io](https://github.com/Destiny-Dynasty/destiny-dynasty.github.io); su README explica cómo subir imágenes y editar el feed desde GitHub. No se incluyen credenciales en el launcher y publicar una noticia no requiere recompilarlo.
+El carrusel de Inicio consume [news.json](https://data.destinydynasty.site/news.json). El [repositorio público de datos](https://github.com/Destiny-Dynasty/Static-Data) contiene las noticias, las imágenes y la configuración de conexión. Si falla el transporte HTTPS de Pages o responde con un error 5xx, el launcher intenta leer el mismo archivo de la rama `main` desde GitHub Raw. No se incluyen credenciales.
+
+### Dirección y estado de Minecraft
+
+Edita [launcher/server.json](https://github.com/Destiny-Dynasty/Static-Data/blob/main/launcher/server.json) para cambiar el destino. Con `port: 25565`, el juego y el indicador de Inicio pueden seguir el SRV de Minecraft del dominio público. Para un destino directo usa su puerto real. El indicador hace una consulta de estado de Minecraft Java por minuto mientras Inicio está visible, sin RCON. Un fallo de consulta no impide jugar.
+
+La opción local de entrar automáticamente sigue desactivada por defecto. Solo se aplica cuando `autoJoinEnabled` es verdadero y `maintenance` es falso. La configuración se reutiliza durante cinco minutos. Ante un fallo se admite la última copia válida de hasta 24 horas y se reintenta al minuto. Sin una configuración válida se abre el menú de Minecraft.
 
 La imagen cambia aproximadamente cada cinco segundos. Las flechas están siempre visibles si hay varias noticias. El texto breve aparece al pasar el cursor o dar foco con el teclado. Al avanzar, la imagen nueva entra desde la derecha mientras la anterior sale por la izquierda; al retroceder se invierte el sentido. Ambas recorren el ancho completo y frenan suavemente al final. Los indicadores permiten seleccionar una noticia. Hover, foco, ventana inactiva/minimizada y operaciones del juego pausan el temporizador. Con movimiento reducido del sistema se usa navegación manual sin transiciones.
 

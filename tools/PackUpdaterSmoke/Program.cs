@@ -8,6 +8,12 @@ using DestinyLauncher.Services;
 
 if (args.FirstOrDefault() == "--live-manifests")
 {
+    if (args.Length is not (3 or 5) || args.Length == 5 && args[3] != "--base-version")
+        throw new ArgumentException("--live-manifests <output> <version> [--base-version <reused-asset-version>]");
+    // A differential release can reuse unchanged blobs from one explicitly named base.
+    const string releaseRoot = "https://github.com/Destiny-Dynasty/Modpack/releases/download/modpack-";
+    var expectedRoot = releaseRoot + args[2] + "/";
+    var baseRoot = args.Length == 5 ? releaseRoot + args[4] + "/" : null;
     var root = Path.GetFullPath(args[1]);
     var paths = new LauncherPaths(root);
     var updater = new GitHubPackUpdater(paths, new AppLogger(paths));
@@ -21,9 +27,15 @@ if (args.FirstOrDefault() == "--live-manifests")
             throw new Exception($"Unexpected public release metadata: {id}");
         var plan = await updater.PrepareForPlayAsync(pack, manifest, "", null, timeout.Token);
         var realms = plan.Manifest.Files.Single(f => f.Path == "mods/destiny-dynasty.jar");
+        var assets = plan.Manifest.Files.Where(f => f.Url.Contains("/Modpack/releases/download/")).ToArray();
+        var unexpected = assets.FirstOrDefault(f => !f.Url.StartsWith(expectedRoot, StringComparison.Ordinal)
+            && (baseRoot is null || !f.Url.StartsWith(baseRoot, StringComparison.Ordinal)));
+        if (unexpected is not null) throw new Exception($"Unexpected release for {id}/{unexpected.Path}: {unexpected.Url}");
+        if (baseRoot is not null && !assets.Any(f => f.Url.StartsWith(expectedRoot, StringComparison.Ordinal)))
+            throw new Exception($"No new assets found for {id} {args[2]}");
         if (plan.ChangedFiles.Count != manifest.Files.Count || realms.GitHub?.Channel != "destiny-dynasty"
             || realms.GitHub.Repository != "Destiny-Dynasty/Mod-Releases"
-            || plan.Manifest.Files.Any(f => f.Url.Contains("/Modpack/releases/download/") && !f.Url.Contains($"/modpack-{args[2]}/")))
+            || plan.Manifest.Files.Any(f => f.Sha256.Length != 64))
             throw new Exception($"Public install plan is inconsistent: {id}");
         if (Directory.Exists(Path.Combine(paths.Instance(id), "mods")))
             throw new Exception("Metadata audit must not install any game files.");

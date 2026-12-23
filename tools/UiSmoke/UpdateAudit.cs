@@ -17,6 +17,12 @@ internal static partial class Program
             ["Nueva ventana de actualización con el estilo de Destiny Dynasty.", "Novedades de cada versión y progreso de descarga más claro.", "El launcher permanece oculto mientras se actualiza."]);
         UpdateDialog Create() => new(service, release, Path.Combine(_output, "program"))
             { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
+        var beta = new UpdateDialog(service, release with { Version = "2.1.0-beta.10" }, Path.Combine(_output, "program"))
+            { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
+        beta.Show(); await Idle();
+        Assert(Get<Button>(beta, "CancelButton").Content.ToString() == "Ahora no", "Testers may defer a beta offer");
+        Capture(beta, "update-beta");
+        beta.Close();
         var dialog = Create(); dialog.Show(); await Idle();
         Assert(Get<Button>(dialog, "CancelButton").Content.ToString() == "Cancelar", "Update always offers Cancel instead of Later");
         Assert(Get<ItemsControl>(dialog, "ChangelogItems").Items.Count == 3, "Signed release notes appear as concise changelog entries");
@@ -35,6 +41,8 @@ internal static partial class Program
                 Assert(bounds.Left >= 0 && bounds.Right <= dialog.ActualWidth && bounds.Top >= 0 && bounds.Bottom <= dialog.ActualHeight,
                     $"{control} fits at {width}x{height}");
             }
+            Assert(Get<Button>(dialog, "CancelButton").TranslatePoint(new Point(Get<Button>(dialog, "CancelButton").ActualWidth, 0), dialog).X + 12
+                <= Get<Button>(dialog, "UpdateButton").TranslatePoint(new Point(), dialog).X, $"Update actions stay separated at {width}x{height}");
             Capture(dialog, $"update-{width}-{height}");
         }
         dialog.Width = 760; dialog.Height = 490;
@@ -46,7 +54,7 @@ internal static partial class Program
         handler.Fail = false;
         Get<Button>(dialog, "UpdateButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (Get<ProgressBar>(dialog, "DownloadProgress").Value == 0 && DateTime.UtcNow < deadline) await Idle();
+        while (Get<ProgressBar>(dialog, "DownloadProgress").Value < .5 && DateTime.UtcNow < deadline) await Idle();
         Assert(Get<ProgressBar>(dialog, "DownloadProgress").Value > 0 && !Get<Button>(dialog, "UpdateButton").IsEnabled, "Download uses actual byte progress and prevents duplicate requests");
         Capture(dialog, "update-downloading");
         Get<Button>(dialog, "CancelButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -68,6 +76,7 @@ internal static partial class Program
         owner.Close();
         var legacy = new UpdateDialog(service, release with { Changelog = null }, Path.Combine(_output, "program"));
         Assert(Get<StackPanel>(legacy, "ChangelogSection").Visibility == Visibility.Collapsed, "Older releases without notes do not show an empty changelog section");
+        Assert(Get<TextBlock>(legacy, "UpdateHint").Visibility == Visibility.Visible, "Older releases explain what will happen after updating");
         legacy.Close();
     }
 

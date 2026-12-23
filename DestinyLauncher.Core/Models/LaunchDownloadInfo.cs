@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace DestinyLauncher.Models;
 
-internal sealed partial class LaunchDownloadInfo
+internal sealed partial class LaunchDownloadInfo(bool installOnly = false)
 {
     private static readonly string[] Stages = ["Mods y configuraciones", "Paquetes del mapa", "Preparación de Minecraft"];
     internal const string MapSkipped = "Mapa omitido";
@@ -21,9 +21,17 @@ internal sealed partial class LaunchDownloadInfo
     [GeneratedRegex(@"^(Descargando .+) · (\d+)/(\d+) bytes$")]
     private static partial Regex ByteProgress();
 
-    internal LaunchStep[] Steps => _steps ??= Stages.Select((title, index) => new LaunchStep(title,
-        index == 1 && _mapSkipped ? "Omitido" : index == 1 && _mapFailed ? "Sin actualizar"
+    private static readonly string[] InstallStages = [Stages[2], Stages[0], Stages[1]];
+    internal LaunchStep[] Steps => _steps ??= (installOnly ? InstallStages : Stages).Select((title, index) => new LaunchStep(title,
+        title == Stages[1] && _mapSkipped ? "Omitido" : title == Stages[1] && _mapFailed ? "Sin actualizar"
         : index < _stage ? "Completado" : index > _stage ? "Pendiente" : _state)).ToArray();
+
+    internal void Pause()
+    {
+        _state = "En pausa";
+        _steps = null;
+        _transfer = null; // The next speed sample must not include time spent paused.
+    }
 
     internal string Update(string message, double? elapsed = null)
     {
@@ -32,10 +40,11 @@ internal sealed partial class LaunchDownloadInfo
         var previousSteps = (_stage, _state, _mapSkipped, _mapFailed);
         if (message == MapSkipped) _mapSkipped = true;
         if (lower.StartsWith("no se pudo actualizar el mapa")) _mapFailed = true;
-        if (lower.Contains("mapa")) _stage = Math.Max(1, _stage);
-        if (lower.Contains("minecraft") || lower.Contains("java") || lower.Contains("fabric"))
+        if (lower.Contains("mapa")) _stage = Math.Max(installOnly ? 2 : 1, _stage);
+        if (installOnly && message == "Preparando modpack") _stage = 1;
+        if (!installOnly && (lower.Contains("minecraft") || lower.Contains("java") || lower.Contains("fabric")))
             _stage = 2;
-        _state = lower.StartsWith("descargando") ? "Descargando" : lower.StartsWith("comprobando") || _stage == 0 ? "Comprobando" : "Preparando";
+        _state = lower.StartsWith("descargando") ? "Descargando" : lower.StartsWith("comprobando") || _stage == (installOnly ? 1 : 0) ? "Comprobando" : "Preparando";
         if (previousSteps != (_stage, _state, _mapSkipped, _mapFailed)) _steps = null;
         var match = ByteProgress().Match(message);
         if (!match.Success || !long.TryParse(match.Groups[2].Value, out var done) ||
@@ -68,7 +77,7 @@ internal sealed partial class LaunchDownloadInfo
 
 internal sealed record LaunchStep(string Title, string Status)
 {
-    public bool Active => Status is "Descargando" or "Preparando" or "Comprobando";
+    public bool Active => Status is "En pausa" or "Descargando" or "Preparando" or "Comprobando";
     public int MarkerSize => Active ? 19 : 16;
     // The ring and the 12-unit glyph share the center of the 30 × 27 canvas.
     public double MarkerLeft => (30 - MarkerSize) / 2d;
@@ -92,6 +101,7 @@ internal sealed record LaunchStep(string Title, string Status)
     public string Glyph => Status switch
     {
         "Completado" => "M 2,6 L 5,9 10,3",
+        "En pausa" => "M 4,2.5 V 9.5 M 8,2.5 V 9.5",
         "Descargando" => "M 6,1.7 V 7.8 M 3.4,5.3 L 6,7.8 8.6,5.3 M 2.9,10.3 H 9.1",
         "Comprobando" or "Preparando" => "M 6,2 A 4,4 0 1 1 6,10 A 4,4 0 1 1 6,2 M 6,3.7 V 6 L 7.7,7",
         "Sin actualizar" => "M 6,2 V 7 M 6,9.5 V 10",

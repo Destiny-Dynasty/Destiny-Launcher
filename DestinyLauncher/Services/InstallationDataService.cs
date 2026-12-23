@@ -51,11 +51,11 @@ public sealed class InstallationDataService
         try { WriteAtomic(Index, JsonSerializer.Serialize(entries)); }
         catch { File.Delete(markerFile); throw; }
     }
-    public void RegisterConfigured(string directory)
+    public void RegisterConfigured(string directory, bool includeStaff = true)
     {
         Register(directory);
         Register(directory + "-Lite");
-        Register(directory + "-Staff");
+        if (includeStaff) Register(directory + "-Staff");
     }
     public IReadOnlyList<string> PlanGameRemoval()
     {

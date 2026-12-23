@@ -2,6 +2,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="DestinyLauncher.Linux.App"
              RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <LinearGradientBrush x:Key="GoldLetter" StartPoint="0%,0%" EndPoint="18%,100%">
+        <GradientStop Color="#E8C15B" Offset="0"/>
+        <GradientStop Color="#FFE69B" Offset=".36"/>
+        <GradientStop Color="#F4D376" Offset=".56"/>
+        <GradientStop Color="#DCB44F" Offset="1"/>
+    </LinearGradientBrush>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://DestinyLauncher.Linux/DestinyStyles.axaml" />

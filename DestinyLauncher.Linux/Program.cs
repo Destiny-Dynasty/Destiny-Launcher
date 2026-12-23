@@ -15,6 +15,15 @@ internal static class Program
             NativeLibrary.SetDllImportResolver(typeof(Core).Assembly, (name, assembly, searchPath) =>
                 name == "libvlc" && NativeLibrary.TryLoad("libvlc.so.5", assembly, searchPath, out var handle)
                     ? handle : IntPtr.Zero);
+        // Only the extracted .run has this fixed layout. Never accept a package path from a link.
+        if (OperatingSystem.IsLinux() && args is ["--setup"])
+        {
+            var package = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "destiny-launcher.deb"));
+            if (!File.Exists(package)) throw new FileNotFoundException("Falta el paquete del instalador.");
+            App.SetupPackage = package;
+            Environment.ExitCode = BuildAvaloniaApp().StartWithClassicDesktopLifetime([]);
+            return;
+        }
         App.DataRoot = ReadDataRoot(args);
         App.InitialSection = args.Length == 1 ? LauncherLinks.Parse(args[0]) : null;
         if (args.Length == 1 && args[0].StartsWith("destiny-launcher:", StringComparison.OrdinalIgnoreCase) && App.InitialSection is null) return;

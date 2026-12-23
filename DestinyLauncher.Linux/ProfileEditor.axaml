@@ -1,0 +1,56 @@
+<UserControl x:Class="DestinyLauncher.Linux.ProfileEditor"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Margin="24,18,24,22">
+        <Border x:Name="Landscape" BorderBrush="#84673D" BorderThickness="1" CornerRadius="8">
+            <Border CornerRadius="7" Padding="16,14">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                        <GradientStop Color="#FC10141C"/>
+                        <GradientStop Color="#D411151D" Offset=".55"/>
+                        <GradientStop Color="#5010151D" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Border Height="58" Background="#201D1B" BorderBrush="#DFB750" BorderThickness="1" CornerRadius="6" Padding="5">
+                        <Grid>
+                            <TextBlock x:Name="Initial" FontFamily="Georgia, Liberation Serif, DejaVu Serif" FontSize="29" Foreground="{StaticResource GoldLetter}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Image x:Name="Portrait" RenderOptions.BitmapInterpolationMode="None"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="15,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="CUENTA LOCAL" Foreground="{StaticResource GoldLetter}" FontSize="10" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="PreviewName" Foreground="White" TextTrimming="CharacterEllipsis" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+        <Grid Margin="0,17,0,7">
+            <TextBlock Text="Nombre de jugador" Foreground="#FAF6F0" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Count" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#BDC2CD" FontSize="12"/>
+        </Grid>
+        <TextBox x:Name="NameInput" AutomationProperties.Name="Nombre de jugador" AutomationProperties.AutomationId="PlayerNameInput"
+                 MaxLength="16" FontSize="15" ToolTip.Tip="De 3 a 16 letras, números o guiones bajos."/>
+        <TextBlock x:Name="Hint" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"/>
+        <Grid Margin="0,18,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+            <Button x:Name="Cancel" Classes="dialog" Content="Cancelar" Height="40"/>
+            <Button x:Name="Save" Grid.Column="2" Classes="gold" Content="Guardar nombre" Height="40"/>
+        </Grid>
+        <StackPanel x:Name="Provider">
+            <Grid Margin="0,10">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border Height="1" Background="#514938"/>
+                <TextBlock Grid.Column="1" Margin="12,0" Text="o" Foreground="#BDC2CD"/>
+                <Border Grid.Column="2" Height="1" Background="#514938"/>
+            </Grid>
+            <Button x:Name="Microsoft" AutomationProperties.AutomationId="MicrosoftSignInButton" Height="42" Classes="dialog">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ContentControl x:Name="Symbol" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ProviderText" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

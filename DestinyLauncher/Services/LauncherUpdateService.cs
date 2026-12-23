@@ -8,7 +8,51 @@ using System.Text.Json;
 
 namespace DestinyLauncher.Services;
 
-internal sealed record LauncherRelease(int Schema, string Version, string Platform, string InstallerUrl, long Size, string Sha256, string[]? Changelog = null);
+internal sealed record LauncherRelease(int Schema, string Version, string Platform, string InstallerUrl, long Size, string Sha256, string[]? Changelog = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool IsBeta => Version.Contains("-beta.", StringComparison.Ordinal);
+}
+
+// The assembly's numeric version omits prerelease labels. Keep them when comparing
+// signed releases, so 2.1.0-beta.10 follows beta.9 but still precedes 2.1.0.
+internal readonly record struct LauncherVersion(Version Number, int? Beta) : IComparable<LauncherVersion>
+{
+    internal static bool TryParse(string? text, out LauncherVersion result)
+    {
+        result = default;
+        if (text is null || text.Length > 64) return false;
+        var parts = text.Split("-beta.", StringSplitOptions.None);
+        if (parts.Length > 2 || !Version.TryParse(parts[0], out var number) ||
+            number.Build < 0 || number.Revision >= 0 || number.ToString() != parts[0]) return false;
+        int? beta = null;
+        if (parts.Length == 2)
+        {
+            if (!int.TryParse(parts[1], out var n) || n < 1 || n.ToString() != parts[1]) return false;
+            beta = n;
+        }
+        result = new(number, beta);
+        return true;
+    }
+    public int CompareTo(LauncherVersion other)
+    {
+        var order = Number.CompareTo(other.Number);
+        if (order != 0) return order;
+        if (Beta is null) return other.Beta is null ? 0 : 1;
+        return other.Beta is null ? -1 : Beta.Value.CompareTo(other.Beta.Value);
+    }
+    public override string ToString() => Beta is null ? Number.ToString(3) : $"{Number.ToString(3)}-beta.{Beta}";
+    internal static LauncherVersion Installed
+    {
+        get
+        {
+            var asm = typeof(LauncherUpdateService).Assembly;
+            var info = System.Reflection.CustomAttributeExtensions
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(asm)?.InformationalVersion.Split('+')[0];
+            return TryParse(info, out var version) ? version : new(new Version(asm.GetName().Version!.ToString(3)), null);
+        }
+    }
+}
 
 internal sealed class LauncherUpdateService : IDisposable
 {
@@ -17,10 +61,10 @@ internal sealed class LauncherUpdateService : IDisposable
     private readonly HttpClient _http;
     private readonly string _publicKey;
     private readonly string _cache;
-    private readonly Version _current;
+    private readonly LauncherVersion _current;
     private readonly string _currentExecutable;
     private readonly string _platform;
-    internal Version CurrentVersion => _current;
+    internal LauncherVersion CurrentVersion => _current;
     internal static string PublicKey()
     {
         using var stream = typeof(LauncherUpdateService).Assembly.GetManifestResourceStream("DestinyLauncher.Assets.Signing.launcher-update-public.pem")!;
@@ -28,27 +72,44 @@ internal sealed class LauncherUpdateService : IDisposable
         return reader.ReadToEnd();
     }
     internal LauncherUpdateService(LauncherPaths paths) : this(paths, new HttpClient(), PublicKey(),
-        typeof(LauncherUpdateService).Assembly.GetName().Version!, Environment.ProcessPath!) { }
-    internal LauncherUpdateService(LauncherPaths paths, HttpClient client, string publicKey, Version current, string executable, string platform = "win-x64")
+        LauncherVersion.Installed.Number, Environment.ProcessPath!, currentBeta: LauncherVersion.Installed.Beta) { }
+    internal LauncherUpdateService(LauncherPaths paths, HttpClient client, string publicKey, Version current, string executable, string platform = "win-x64", int? currentBeta = null)
     {
-        _http = client; _publicKey = publicKey; _current = current; _currentExecutable = executable;
+        _http = client; _publicKey = publicKey; _current = new LauncherVersion(new Version(current.ToString(3)), currentBeta); _currentExecutable = executable;
         _platform = platform;
         if (platform is not ("win-x64" or "linux-x64" or "linux-arm64")) throw new ArgumentException("Plataforma no admitida.");
         _cache = Path.Combine(paths.Root, "updates");
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("DestinyLauncher/" + current.ToString(3));
     }
-    internal async Task<LauncherRelease?> CheckAsync(CancellationToken token)
+    internal async Task<LauncherRelease?> CheckAsync(CancellationToken token, bool includeBetas = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        using var response = await _http.GetAsync(Latest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null; // No public release yet.
+        // Stable installs never request the prerelease feed.
+        var url = includeBetas ? new Uri($"https://api.github.com/repos/{Repository}/releases?per_page=20") : Latest;
+        using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
-        using var json = JsonDocument.Parse(await ReadLimitedAsync(response, 262144, timeout.Token));
-        var root = json.RootElement;
-        if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()) return null;
-        var tag = root.GetProperty("tag_name").GetString()!;
-        if (!Version.TryParse(tag.TrimStart('v'), out var version) || Normalize(version) <= Normalize(_current)) return null;
+        using var json = JsonDocument.Parse(await ReadLimitedAsync(response, includeBetas ? 4194304 : 262144, timeout.Token));
+        var version = _current;
+        JsonElement root = default;
+        void Consider(JsonElement item)
+        {
+            if (item.GetProperty("draft").GetBoolean()) return;
+            var name = item.GetProperty("tag_name").GetString();
+            if (name is null || !name.StartsWith('v') || !LauncherVersion.TryParse(name[1..], out var candidate)) return;
+            if (candidate.Beta.HasValue != item.GetProperty("prerelease").GetBoolean() ||
+                (candidate.Beta.HasValue && !includeBetas) || candidate.CompareTo(version) <= 0) return;
+            version = candidate;
+            root = item;
+        }
+        if (includeBetas)
+        {
+            foreach (var item in json.RootElement.EnumerateArray()) Consider(item);
+        }
+        else Consider(json.RootElement);
+        if (root.ValueKind == JsonValueKind.Undefined) return null;
+        var tag = "v" + version;
         var assets = root.GetProperty("assets").EnumerateArray().ToArray();
         string Asset(string name) => assets.Single(a => a.GetProperty("name").GetString() == name).GetProperty("browser_download_url").GetString()!;
         var prefix = _platform == "win-x64" ? "launcher-update" : "launcher-update-" + _platform;
@@ -57,7 +118,7 @@ internal sealed class LauncherUpdateService : IDisposable
         var manifest = await GetLimitedAsync(manifestUrl, 16384, timeout.Token);
         var signature = await GetLimitedAsync(signatureUrl, 1024, timeout.Token);
         var release = VerifyManifest(manifest, signature, _publicKey, _platform);
-        if (Normalize(Version.Parse(release.Version)) != Normalize(version)) throw new InvalidDataException("La versión publicada no coincide con su firma.");
+        if (release.Version != version.ToString()) throw new InvalidDataException("La versión publicada no coincide con su firma.");
         ValidateAssetUri(release.InstallerUrl, tag, AssetName(release.Version, _platform));
         return release;
     }
@@ -68,7 +129,7 @@ internal sealed class LauncherUpdateService : IDisposable
             throw new InvalidDataException("La firma de la actualización no es válida.");
         var release = JsonSerializer.Deserialize<LauncherRelease>(manifest, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
             ?? throw new InvalidDataException("Actualización vacía.");
-        if (release.Schema != 1 || release.Platform != platform || !Version.TryParse(release.Version, out _)
+        if (release.Schema != 1 || release.Platform != platform || !LauncherVersion.TryParse(release.Version, out _)
             || release.Size is < 1 or > 536870912 || release.Sha256 is null || !System.Text.RegularExpressions.Regex.IsMatch(release.Sha256, "^[A-Fa-f0-9]{64}$"))
             throw new InvalidDataException("Manifiesto de actualización inválido.");
         if (release.Changelog is { } notes && (notes.Length > 8 || notes.Any(note => string.IsNullOrWhiteSpace(note) || note.Length > 240 || note.Any(char.IsControl))))
@@ -77,7 +138,7 @@ internal sealed class LauncherUpdateService : IDisposable
     }
     internal async Task<string> DownloadAsync(LauncherRelease release, IProgress<double> progress, CancellationToken token)
     {
-        if (Normalize(Version.Parse(release.Version)) <= Normalize(_current)) throw new InvalidDataException("Se rechazó una versión anterior.");
+        if (!LauncherVersion.TryParse(release.Version, out var requested) || requested.CompareTo(_current) <= 0) throw new InvalidDataException("Se rechazó una versión anterior.");
         var uri = new Uri(release.InstallerUrl);
         if (release.Platform != _platform) throw new InvalidDataException("La actualización no corresponde a esta plataforma.");
         var assetName = AssetName(release.Version, _platform);
@@ -139,7 +200,6 @@ internal sealed class LauncherUpdateService : IDisposable
             start.ArgumentList.Add(arg);
         return start;
     }
-    private static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
     internal static void ValidateAssetUri(string text, string tag, string asset)
     {
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.Host != "github.com" || !uri.IsDefaultPort

@@ -4,7 +4,8 @@ umask 022
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rid="${1:-linux-x64}"
-version="${2:-1.3.1}"
+version="${2:-2.0.0}"
+deb_version="${version/-beta./\~beta.}"
 case "$rid" in
   linux-x64) deb_arch="amd64" ;;
   linux-arm64) deb_arch="arm64" ;;
@@ -59,19 +60,33 @@ install -m 0644 "$repo_root/THIRD_PARTY_NOTICES.md" "$payload/usr/share/doc/dest
 
 cat > "$payload/DEBIAN/control" <<CONTROL
 Package: destiny-launcher
-Version: $version
+Version: $deb_version
 Section: games
 Priority: optional
 Architecture: $deb_arch
 Maintainer: Destiny Dynasty contributors
 Homepage: https://github.com/Destiny-Dynasty/Destiny-Launcher
-Depends: libx11-6, libice6, libsm6, libfontconfig1, fonts-liberation, xdg-utils, libsecret-tools, gnome-keyring, libvlc5, libvlccore9, vlc-plugin-base, vlc-plugin-video-output, pkexec, dpkg, apt
+Depends: libx11-6, libice6, libsm6, libfontconfig1, fonts-liberation, wmctrl, xdg-utils, libsecret-tools, gnome-keyring, libvlc5, libvlccore9, vlc-plugin-base, vlc-plugin-video-output, pkexec, dpkg, apt
 Description: Destiny Launcher para Minecraft
  Instala y actualiza los modpacks de Destiny Dynasty y prepara Minecraft Java
  para jugar desde un launcher de escritorio.
 CONTROL
 
-output_dir="$repo_root/artifacts/linux"
+output_dir="${DESTINY_OUTPUT_DIR:-$repo_root/artifacts/linux}"
 mkdir -p "$output_dir"
 dpkg-deb --build --root-owner-group "$payload" "$output_dir/destiny-launcher_${version}_${deb_arch}.deb"
 echo "Paquete creado en $output_dir/destiny-launcher_${version}_${deb_arch}.deb"
+
+# The update feed continues to use the .deb alone. The .run needs no extra runtime.
+deb="$output_dir/destiny-launcher_${version}_${deb_arch}.deb"
+setup="$output_dir/destiny-launcher_${version}_${deb_arch}.run"
+template="$repo_root/DestinyLauncher.Linux/packaging/setup.sh"
+digest=$(sha256sum < "$deb" | cut -d' ' -f1)
+payload_line=$(awk 'END { print NR+1 }' "$template")
+sed -e "s/@ARCH@/$deb_arch/g" -e "s/@SHA256@/$digest/g" \
+    -e "s/@LINE@/$payload_line/g" "$template" > "$stage/setup"
+sh -n "$stage/setup"
+cat "$deb" >> "$stage/setup"
+install -m 0755 "$stage/setup" "$setup"
+tail -n +"$payload_line" "$setup" | cmp - "$deb"
+echo "Asistente creado en $setup"

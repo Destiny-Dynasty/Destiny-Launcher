@@ -1,11 +1,11 @@
 // Native Inno controls: no additional runtime, web view or unsigned helper.
 const
-  UiCanvas = $0F1010;
-  UiPanel = $171919;
-  UiLine = $2C3335;
-  UiInk = $DDEBF2;
-  UiMuted = $9EACB3;
-  UiGold = $62A3C6;
+  UiCanvas = $16100D;
+  UiPanel = $231B17;
+  UiLine = $473C36;
+  UiInk = $EBF4F9;
+  UiMuted = $CAC2C0;
+  UiGold = $50B7DF;
 var
   UiBackground, UiLogo: TBitmapImage;
   UiSceneSource, UiScene: TBitmap;
@@ -81,9 +81,6 @@ begin
     if UiSurface = nil then exit;
     UiBackground.SetBounds(0, 0, WizardForm.ClientWidth, WizardForm.ClientHeight);
     UiPrepareScene;
-    UiLogo.Left := (WizardForm.ClientWidth - UiLogo.Width) div 2;
-    UiPrimary.Left := (WizardForm.ClientWidth - UiPrimary.Width) div 2;
-    UiCustom.Left := (WizardForm.ClientWidth - UiCustom.Width) div 2;
     UiClose.Left := WizardForm.ClientWidth - ScaleX(52);
     UiMinimize.Left := WizardForm.ClientWidth - ScaleX(96);
     UiVersion.Top := WizardForm.ClientHeight - ScaleY(39);
@@ -117,28 +114,70 @@ begin
   Result.WordWrap := True;
 end;
 
+function UiBlend(A, B: TColor; Step, Count: Integer): TColor;
+var I, Factor: Integer;
+begin
+  Result := 0; Factor := 1;
+  for I := 0 to 2 do begin
+    Result := Result + (((A mod 256) * (Count-Step) + (B mod 256)*Step) div Count)*Factor;
+    A := A div 256; B := B div 256; Factor := Factor*256;
+  end;
+end;
+
 procedure UiPaintButton(Button: TBitmapButton; Text: String; Primary: Boolean);
+var
+  C: TCanvas;
+  W, H, I, Cut, Inset, Edge, Half, X, Y: Integer;
+  Shade: TColor;
 begin
   Button.Caption := Text;
-  Button.Bitmap.Width := Button.Width - 4;
-  Button.Bitmap.Height := Button.Height - 4;
-  Button.Bitmap.Canvas.Brush.Color := UiCanvas;
-  Button.Bitmap.Canvas.Rectangle(0, 0, Button.Width, Button.Height);
-  if Primary then begin
-    Button.Bitmap.Canvas.Brush.Color := UiGold;
-    Button.Bitmap.Canvas.Pen.Color := $8BC5E2;
-    Button.Bitmap.Canvas.Font.Color := $0E1A21;
-  end else begin
-    Button.Bitmap.Canvas.Brush.Color := UiPanel;
-    Button.Bitmap.Canvas.Pen.Color := UiLine;
-    Button.Bitmap.Canvas.Font.Color := UiInk;
+  W := Button.Width - 4; H := Button.Height - 4;
+  Button.Bitmap.Width := W; Button.Bitmap.Height := H;
+  C := Button.Bitmap.Canvas;
+  if (Button.Parent = WizardForm) and (UiScene.Width > 0) then
+    UiCopyPixels(C.Handle, 0, 0, W, H, UiScene.Canvas.Handle, Button.Left+2, Button.Top+2, $00CC0020)
+  else begin
+    C.Brush.Color := UiPanel; C.Pen.Color := UiPanel;
+    C.Rectangle(0,0,W,H);
   end;
-  Button.Bitmap.Canvas.RoundRect(0, 0, Button.Bitmap.Width, Button.Bitmap.Height, ScaleX(12), ScaleY(12));
-  Button.Bitmap.Canvas.Font.Name := 'Segoe UI';
-  Button.Bitmap.Canvas.Font.Height := -ScaleY(14);
-  Button.Bitmap.Canvas.Font.Style := [fsBold];
-  Button.Bitmap.Canvas.TextOut((Button.Bitmap.Width - Button.Bitmap.Canvas.TextWidth(Text)) div 2,
-    (Button.Bitmap.Height - Button.Bitmap.Canvas.TextHeight(Text)) div 2, Text);
+  Cut := ScaleX(8); Inset := ScaleY(4); Half := H div 2;
+  C.Brush.Style := bsClear;
+  if Primary then begin
+    for I := 0 to H-1 do begin
+      Edge := Cut-I;
+      if I >= Half then Edge := Cut-(H-1-I);
+      if Edge < 0 then Edge := 0;
+      if I < Half then Shade := UiBlend($7FD9EB,$50B7DF,I,Half)
+      else Shade := UiBlend($50B7DF,$2595C8,I-Half,H-Half);
+      if (I = 0) or (I = H-1) then Shade := $9FE9F8;
+      C.Pen.Color := Shade; C.MoveTo(Edge,I); C.LineTo(W-Edge,I);
+      if (I >= Inset) and (I < H-Inset) then begin
+        X := Cut + Inset - I;
+        if I >= Half then X := Cut + Inset - (H-1-I);
+        if X < Inset then X := Inset;
+        C.Pen.Color := $286E90;
+        C.MoveTo(X,I);
+        if (I = Inset) or (I = H-Inset-1) then C.LineTo(W-X,I)
+        else begin C.LineTo(X+1,I); C.MoveTo(W-X-1,I); C.LineTo(W-X,I); end;
+      end;
+    end;
+    C.Pen.Color := $246486;
+    for I := -ScaleY(5) to ScaleY(5) do begin
+      X := (ScaleY(5)-Round(Abs(I)))*4 div 5;
+      Y := ScaleX(18);
+      C.MoveTo(Y-X,Half+I); C.LineTo(Y+X+1,Half+I);
+      C.MoveTo(W-Y-X,Half+I); C.LineTo(W-Y+X+1,Half+I);
+    end;
+    C.Font.Color := $0E1927;
+  end else begin
+    C.Brush.Style := bsSolid; C.Brush.Color := $262019;
+    C.Pen.Color := $53483E; C.RoundRect(0,0,W,H,ScaleX(12),ScaleY(12));
+    C.Brush.Style := bsClear; C.Font.Color := UiInk;
+  end;
+  C.Font.Name := 'Segoe UI'; C.Font.Height := -ScaleY(13);
+  if Primary and (Button.Parent = WizardForm) then C.Font.Height := -ScaleY(16);
+  C.Font.Style := [fsBold];
+  C.TextOut((W-C.TextWidth(Text)) div 2,(H-C.TextHeight(Text)) div 2,Text);
 end;
 
 function UiButton(Parent: TWinControl; Text: String; X, Y, W, H: Integer; Primary: Boolean): TBitmapButton;
@@ -155,6 +194,47 @@ begin
 #ifndef UiAuditLegacyPaint
   UiSendMessage(Result.Handle, $00F4, $000B, 1); // BM_SETSTYLE, BS_OWNERDRAW
 #endif
+end;
+
+type
+  TUiMouseTrack = record
+    Size, Flags: LongWord;
+    Window: HWND;
+    HoverTime: LongWord;
+  end;
+var
+  UiHoverCallback: Longint;
+  UiHotWindow: HWND;
+function UiTrackLeave(var Track: TUiMouseTrack): Boolean;
+  external 'TrackMouseEvent@user32.dll stdcall';
+
+function UiHoverProc(Window: HWND; Msg: LongWord; WParam, LParam, Id, Data: Longint): Longint;
+var
+  Track: TUiMouseTrack;
+  Button: TBitmapButton;
+  Name: String;
+begin
+  if ((Msg = $0200) and (UiHotWindow <> Window)) or
+     ((Msg = $02A3) or ((Msg = $000A) and (WParam = 0))) then begin
+    if Data = 1 then begin Button := UiClose; Name := 'close'; end
+    else begin Button := UiMinimize; Name := 'minimize'; end;
+    if Msg = $0200 then begin
+      Track.Size := 16; Track.Flags := 2; Track.Window := Window; Track.HoverTime := 0;
+      if UiTrackLeave(Track) then begin
+        UiHotWindow := Window;
+        Name := Name + '-hot';
+      end;
+    end else if UiHotWindow = Window then UiHotWindow := 0;
+    Button.PngImage.LoadFromFile(ExpandConstant('{tmp}\setup-') + Name + '.png');
+  end;
+  Result := UiDefaultSubclass(Window, Msg, WParam, LParam);
+end;
+
+procedure UiDetachWindowButtons;
+begin
+  if UiHoverCallback = 0 then exit;
+  UiUnsubclass(UiClose.Handle, UiHoverCallback, 2);
+  UiUnsubclass(UiMinimize.Handle, UiHoverCallback, 2);
 end;
 
 function UiWindowButton(Name, ImageFile: String; X: Integer): TBitmapButton;
@@ -302,37 +382,40 @@ begin
     UiCustomForm.BorderStyle := bsNone;
     UiCustomForm.KeyPreview := True; UiCustomForm.OnKeyDown := @UiCustomKey;
     UiCustomForm.Color := UiPanel;
-    UiCustomForm.ClientWidth := ScaleX(624); UiCustomForm.ClientHeight := ScaleY(310);
+    UiCustomForm.ClientWidth := ScaleX(624); UiCustomForm.ClientHeight := ScaleY(344);
     UiCustomForm.Position := poMainFormCenter;
-    UiLabel(UiCustomForm, 'Instalación personalizada', 28, 26, 560, 34, 19, UiInk).Font.Name := 'Georgia';
-    DirectoryLabel := UiLabel(UiCustomForm, 'CARPETA DEL LAUNCHER', 28, 80, 560, 20, 8, UiMuted);
+    UiLabel(UiCustomForm, 'DESTINY   /   INSTALACIÓN', 28, 22, 560, 18, 8, UiGold).Font.Style := [fsBold];
+    UiLabel(UiCustomForm, 'Instalación personalizada', 28, 45, 560, 38, 19, UiInk).Font.Name := 'Georgia';
+    DirectoryLabel := UiLabel(UiCustomForm, 'CARPETA DEL LAUNCHER', 28, 100, 560, 20, 8, UiMuted);
     UiDirectory := TNewEdit.Create(UiCustomForm);
     UiDirectory.Parent := UiCustomForm;
-    UiDirectory.SetBounds(ScaleX(28), ScaleY(109), ScaleX(452), ScaleY(32));
+    UiDirectory.SetBounds(ScaleX(28), ScaleY(129), ScaleX(452), ScaleY(32));
     UiDirectory.Font.Name := 'Segoe UI'; UiDirectory.Font.Size := 10;
     UiDirectory.Color := UiCanvas; UiDirectory.Font.Color := UiInk;
     UiDirectory.Text := WizardForm.DirEdit.Text;
+    UiDirectory.SelStart := 0;
     DirectoryLabel.FocusControl := UiDirectory;
     UiDirectory.OnChange := @UiSpaceChanged;
-    Browse := UiButton(UiCustomForm, 'Cambiar', 490, 105, 106, 40, False);
+    Browse := UiButton(UiCustomForm, 'Cambiar', 490, 125, 106, 40, False);
     Browse.OnClick := @UiBrowseClick;
-    UiSpace := UiLabel(UiCustomForm, '', 28, 154, 568, 24, 9, UiMuted);
+    UiSpace := UiLabel(UiCustomForm, '', 28, 174, 568, 24, 9, UiMuted);
     UiDesktop := TNewCheckBox.Create(UiCustomForm);
     UiDesktop.Parent := UiCustomForm;
-    UiDesktop.SetBounds(ScaleX(28), ScaleY(184), ScaleX(22), ScaleY(26));
+    UiDesktop.SetBounds(ScaleX(28), ScaleY(204), ScaleX(22), ScaleY(26));
     UiDesktop.Font.Name := 'Segoe UI'; UiDesktop.Font.Size := 10;
     UiDesktop.Font.Color := UiInk; UiDesktop.Color := UiPanel;
-    UiDesktop.Caption := 'Acceso directo en el escritorio'; UiDesktop.Checked := UiDesktopSelected;
-    // Keep the accessible native checkbox name, but paint its caption with a
-    // warm foreground: Windows' light checkbox theme forces black label text.
-    DesktopLabel := UiLabel(UiCustomForm, UiDesktop.Caption, 56, 187, 540, 24, 10, UiInk);
+    UiDesktop.Caption := ' '; UiDesktop.Checked := UiDesktopSelected;
+    // Associate the full label with the compact native checkbox.
+    DesktopLabel := UiLabel(UiCustomForm, 'Acceso directo en el escritorio', 56, 207, 540, 24, 10, UiInk);
     DesktopLabel.Cursor := crHand; DesktopLabel.FocusControl := UiDesktop;
     DesktopLabel.OnClick := @UiDesktopToggle;
-    UiValidation := UiLabel(UiCustomForm, '', 28, 214, 568, 24, 9, $96A3E0);
-    BackButton := UiButton(UiCustomForm, 'Volver', 28, 250, 110, 42, False);
+    UiValidation := UiLabel(UiCustomForm, '', 28, 235, 568, 24, 9, $96A3E0);
+    BackButton := UiButton(UiCustomForm, 'Volver', 28, 275, 110, 42, False);
     BackButton.OnClick := @UiCustomCancel;
-    AcceptButton := UiButton(UiCustomForm, 'Continuar e instalar', 378, 250, 218, 42, True);
+    AcceptButton := UiButton(UiCustomForm, 'Continuar e instalar', 378, 275, 218, 42, True);
     AcceptButton.OnClick := @UiCustomAccept;
+    BackButton.TabOrder := 0;
+    UiCustomForm.ActiveControl := BackButton;
     UiSpaceChanged(nil);
     UiCustomForm.KeepSizeY := True;
     UiCustomForm.FlipSizeAndCenterIfNeeded(True, WizardForm, False);
@@ -357,6 +440,7 @@ begin
   for I := 0 to WizardForm.ControlCount - 1 do WizardForm.Controls[I].Visible := False;
   ExtractTemporaryFile('setup-background.png'); ExtractTemporaryFile('setup-logo.png');
   ExtractTemporaryFile('setup-close.png'); ExtractTemporaryFile('setup-minimize.png');
+  ExtractTemporaryFile('setup-close-hot.png'); ExtractTemporaryFile('setup-minimize-hot.png');
   UiBackground := TBitmapImage.Create(WizardForm);
   UiBackground.Parent := WizardForm;
   UiBackground.SetBounds(0, 0, ScaleX(840), ScaleY(520));
@@ -367,22 +451,28 @@ begin
   UiLogo := TBitmapImage.Create(WizardForm);
   UiLogo.Parent := WizardForm; UiLogo.BackColor := clNone;
   UiLogo.PngImage.LoadFromFile(ExpandConstant('{tmp}\setup-logo.png'));
-  UiLogo.SetBounds(ScaleX(290), ScaleY(92), ScaleX(260), ScaleY(151));
+  UiLogo.SetBounds(ScaleX(82), ScaleY(68), ScaleX(246), ScaleY(188));
   UiLogo.Stretch := True;
-  UiPrimary := UiButton(WizardForm, 'Instalación rápida', 302, 326, 236, 54, True);
+  UiPrimary := UiButton(WizardForm, 'Instalación rápida', 64, 294, 282, 58, True);
   UiPrimary.OnClick := @UiPrimaryClick;
-  UiCustom := UiButton(WizardForm, 'Instalación personalizada', 302, 390, 236, 42, False);
+  UiCustom := UiButton(WizardForm, 'Instalación personalizada', 64, 360, 282, 46, False);
   UiCustom.OnClick := @UiCustomClick;
   UiVersion := UiLabel(WizardForm, 'DESTINY LAUNCHER  /  {#AppVersion}', 32, 481, 550, 22, 8, UiMuted);
   UiLanguage := UiLabel(WizardForm, 'Español', 718, 481, 90, 22, 9, UiMuted); UiLanguage.Alignment := taRightJustify;
   UiClose := UiWindowButton('Cerrar instalador', 'setup-close.png', 788); UiClose.OnClick := @UiCloseClick;
   UiMinimize := UiWindowButton('Minimizar', 'setup-minimize.png', 744); UiMinimize.OnClick := @UiMinimizeClick;
+  UiHoverCallback := CreateCallback(@UiHoverProc);
+  UiSubclass(UiClose.Handle, UiHoverCallback, 2, 1);
+  UiSubclass(UiMinimize.Handle, UiHoverCallback, 2, 2);
   UiCreateSurface;
   WizardForm.KeepSizeY := True;
   WizardForm.FlipSizeAndCenterIfNeeded(False, nil, False);
   UiNativeResize := WizardForm.OnResize;
   WizardForm.OnResize := @UiLayout;
   UiLayout(WizardForm);
+  UiPaintButton(UiPrimary, UiPrimary.Caption, True);
+  UiPaintButton(UiCustom, UiCustom.Caption, False);
+  WizardForm.Repaint;
 #ifdef InstallerUiAudit
   UiAuditStart;
 #endif
@@ -414,9 +504,10 @@ begin
   UiClose.Enabled := PageID <> wpInstalling;
   UiPrimary.Visible := not UiInstalling;
   UiCustom.Visible := not UiInstalling and not UiFinished;
-  UiPrimary.Top := ScaleY(326);
+  UiPrimary.Top := ScaleY(294);
   UiStatusHeading := False;
   UiSurface.Visible := False;
+  if not UiInstalling and not UiFinished then WizardForm.Repaint;
   if UiInstalling then begin
     UiLayoutSurface;
     UiSetStatus('Preparando instalación…');
@@ -427,8 +518,9 @@ begin
     UiLayoutSurface;
     UiSetStatus('Instalación completada');
     UiSurface.Visible := True;
-    UiPrimary.Top := ScaleY(350);
+    UiPrimary.Top := ScaleY(344);
     UiPaintButton(UiPrimary, 'Abrir launcher', True);
+    WizardForm.Repaint;
 #ifdef InstallerUiAudit
     UiAuditFinished;
 #endif

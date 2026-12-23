@@ -14,7 +14,7 @@ namespace DestinyLauncher.Linux;
 /// <summary>Optional public content. Its cache and failures are independent of game installation.</summary>
 public sealed class LinuxNewsFeedService : IDisposable
 {
-    public static readonly Uri FeedUri = new("https://destiny-dynasty.github.io/news.json");
+    public static readonly Uri FeedUri = new(DestinyData.Root + "news.json");
     private const int MaxFeedBytes = 128 * 1024;
     private const int MaxImageBytes = 4 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -162,7 +162,7 @@ public sealed class LinuxNewsFeedService : IDisposable
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         token = deadline.Token;
-        using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
+        using var response = await DestinyData.GetAsync(_http, uri, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException("La descarga debe usar HTTPS.");
         if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("La descarga de novedades supera el límite.");

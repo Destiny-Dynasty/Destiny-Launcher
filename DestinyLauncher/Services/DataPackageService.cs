@@ -153,10 +153,27 @@ public sealed class DataPackageService
         }
 
         long total = pending.Sum(l => l.Size), done = 0;
-        foreach (var lot in pending)
+        var verified = new List<string>();
+        try
         {
-            await DownloadLotAsync(directory, lot, done, total, progress, token);
-            done += lot.Size;
+            foreach (var lot in pending)
+            {
+                var part = Path.Combine(directory, lot.Name + PartSuffix);
+                InstallationDataService.RejectLinks(part);
+                await LaunchControl.CheckpointAsync(progress, token);
+                if (!File.Exists(part) || new FileInfo(part).Length != lot.Size ||
+                    !(await HashFileAsync(part, token)).Equals(lot.Sha256, StringComparison.OrdinalIgnoreCase))
+                    await DownloadLotAsync(directory, lot, done, total, progress, token);
+                verified.Add(part);
+                done += lot.Size;
+            }
+            await LaunchControl.CheckpointAsync(progress, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (done > 0 && (progress is not LaunchControl control || !await control.KeepAsync(done)))
+                foreach (var part in verified) TryDelete(part);
+            throw;
         }
 
         // Every lot is verified: now replace them, drop the ones that left the index, and only then the index itself.
@@ -173,7 +190,8 @@ public sealed class DataPackageService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.Info($"Could not delete stale map lot {name}: {ex.Message}"); }
         }
         var indexPart = indexPath + PartSuffix;
-        await File.WriteAllBytesAsync(indexPart, body, token);
+        // Once replacement starts, finish the index even if the next stage was canceled.
+        await File.WriteAllBytesAsync(indexPart, body, CancellationToken.None);
         File.Move(indexPart, indexPath, true);
         progress?.Report(($"Mapa actualizado · {index.Version}", 1));
         _log.Info($"Data package {reference.Id} {index.Version}: downloaded {pending.Count} lot(s), {total} bytes.");
@@ -189,6 +207,7 @@ public sealed class DataPackageService
         {
             try
             {
+                await LaunchControl.CheckpointAsync(progress, token);
                 using var response = await _http.GetAsync(new Uri(lot.Url), HttpCompletionOption.ResponseHeadersRead, token);
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength is long length && length != lot.Size)
@@ -203,6 +222,7 @@ public sealed class DataPackageService
                     int count;
                     while ((count = await input.ReadAsync(buffer, token)) > 0)
                     {
+                        await LaunchControl.CheckpointAsync(progress, token);
                         received += count;
                         if (received > lot.Size) throw new InvalidDataException($"La descarga del lote «{lot.Name}» supera su tamaño.");
                         hasher.AppendData(buffer, 0, count);

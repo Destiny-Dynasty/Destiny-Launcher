@@ -54,7 +54,7 @@ debe abrirlo con `FileShare.Read | FileShare.Delete`, el viejo se aparta antes c
 garantiza (mismo nombre, tamaño y SHA-256) no se vuelve a bajar ni a calcular. Si algo falla, quedan el índice y los lotes de antes.
 
 El mapa nunca impide jugar: un fallo se registra, se avisa («Mapa sin actualizar») y el juego genera lo que falte. Sin conexión se
-queda lo instalado. Se desactiva por variante en Ajustes, «Descargar el mapa del mundo»: encendido de serie en Destiny y Staff,
+queda lo instalado. Se desactiva por variante en Ajustes, «Descargar el mapa del mundo precargado»: encendido de serie en Destiny y Staff,
 apagado en Lite (`DownloadMapPackages` en `launcher.json`; sin entrada, el valor de serie). Reparar no lo toca, y desinstalar una
 variante tampoco: es de la carpeta compartida, como las partidas.
 

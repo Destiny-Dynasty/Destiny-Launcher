@@ -2,6 +2,17 @@ using System.Text.Json.Serialization;
 
 namespace DestinyLauncher.Models;
 
+public static class StaffLaunch
+{
+    public const string LockedHint = "Para jugar necesitas una cuenta de Discord con el rol de Staff. Puedes seguir gestionando la instalación.";
+
+    public static string Denial(bool verified, bool linked) => verified
+        ? "Tu cuenta de Discord no tiene el rol necesario para jugar a Destiny Staff. Si crees que es un error, contacta con el equipo de Destiny."
+        : linked
+            ? "No hemos podido verificar tu autorización para jugar a Destiny Staff. Comprueba tu conexión y vuelve a intentarlo."
+            : "Para jugar a Destiny Staff, vincula una cuenta de Discord con el rol de Staff desde la pestaña Instalación.";
+}
+
 public enum PackEdition { Destiny, DestinyLite, DestinyStaff }
 public enum GameWindowMode { Windowed, Maximized, Fullscreen }
 public sealed class PackDefinition
@@ -27,6 +38,8 @@ public sealed class LauncherConfig
     public const string DefaultJavaArguments = "-XX:+UseG1GC -XX:MaxGCPauseMillis=200";
     public string PlayerName { get; set; } = "";
     public string MicrosoftAccountId { get; set; } = "";
+    public bool BetaUpdates { get; set; }
+    public bool IntroSoundEnabled { get; set; } = true;
     public bool MultiAccountEnabled { get; set; }
     public bool AutoJoinServer { get; set; } = false;
     public bool DiscordRichPresence { get; set; } = true;

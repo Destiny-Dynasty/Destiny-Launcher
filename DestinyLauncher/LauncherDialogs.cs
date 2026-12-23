@@ -1,4 +1,3 @@
-﻿using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -64,49 +63,27 @@ internal static class DialogChrome
 
 public sealed class ProfileDialog : Window
 {
-    private readonly TextBox _nameBox;
-    public string PlayerName => _nameBox.Text.Trim();
+    private readonly ProfileEditor _editor;
+    public string PlayerName => _editor.PlayerName;
     internal bool MicrosoftLoginRequested { get; private set; }
-    public ProfileDialog(string current, bool allowMicrosoft = false)
+
+    public ProfileDialog(string current, bool allowMicrosoft = false, ImageSource? portrait = null)
     {
-        var body = new StackPanel { Margin = new Thickness(24, 20, 24, 24) };
-        var nameLabel = new Label { Content = "Nombre de jugador", Padding = new Thickness(0, 0, 0, 8), Foreground = ResourceBrush("Ink"), FontSize = 12 };
-        body.Children.Add(nameLabel);
-        _nameBox = new TextBox { Text = current, MaxLength = 16, FontSize = 15, ToolTip = "De 3 a 16 letras, números o guiones bajos." };
-        nameLabel.Target = _nameBox;
-        AutomationProperties.SetName(_nameBox, "Nombre de jugador");
-        AutomationProperties.SetAutomationId(_nameBox, "PlayerNameInput");
-        body.Children.Add(_nameBox);
-        var validation = new TextBlock { FontSize = 11, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetLiveSetting(validation, AutomationLiveSetting.Polite);
-        body.Children.Add(validation);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 24, 0, 0) };
-        var cancel = DialogButton("Cancelar", false); cancel.IsCancel = true; cancel.Margin = new Thickness(0, 0, 10, 0); cancel.Click += (_, _) => Close();
-        var save = DialogButton("Guardar nombre", true); save.IsDefault = true;
-        void Validate(bool editing)
-        {
-            var valid = Regex.IsMatch(PlayerName, "^[A-Za-z0-9_]{3,16}$");
-            save.IsEnabled = valid;
-            validation.Text = valid || !editing ? "" : "Usa de 3 a 16 letras, números o guiones bajos, sin espacios.";
-            validation.Visibility = string.IsNullOrEmpty(validation.Text) ? Visibility.Collapsed : Visibility.Visible;
-            validation.Foreground = ResourceBrush(valid || !editing ? "Muted" : "Error");
-            _nameBox.BorderBrush = ResourceBrush(valid || !editing ? "Line" : "Error");
-        }
-        _nameBox.TextChanged += (_, _) => Validate(true);
-        Validate(false);
-        save.Click += (_, _) => { if (Regex.IsMatch(PlayerName, "^[A-Za-z0-9_]{3,16}$")) DialogResult = true; };
-        actions.Children.Add(cancel); actions.Children.Add(save); body.Children.Add(actions);
-        if (allowMicrosoft)
-        {
-            var microsoft = DialogButton("Iniciar sesión con Microsoft", false);
-            microsoft.Margin = new Thickness(0, 18, 0, 0); microsoft.HorizontalAlignment = HorizontalAlignment.Stretch;
-            AutomationProperties.SetAutomationId(microsoft, "MicrosoftSignInButton");
-            microsoft.Click += (_, _) => { MicrosoftLoginRequested = true; DialogResult = false; };
-            body.Children.Add(microsoft);
-        }
-        DialogChrome.Create(this, "Tu perfil", new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }, 450, allowMicrosoft ? 350 : 280);
-        Loaded += (_, _) => { _nameBox.Focus(); _nameBox.SelectAll(); };
+        _editor = new ProfileEditor(current, portrait, allowMicrosoft);
+        _editor.Cancel.Click += (_, _) => Close();
+        _editor.Save.Click += (_, _) => { if (LauncherConfig.ValidPlayerName(PlayerName)) DialogResult = true; };
+        _editor.Microsoft.Click += (_, _) => { MicrosoftLoginRequested = true; DialogResult = false; };
+        var scroll = new ScrollViewer { Content = _editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        MaxHeight = SystemParameters.WorkArea.Height - 24;
+        DialogChrome.Create(this, "Tu perfil", scroll, 460, MaxHeight, ProfilePreview.Glyph);
+        // Measure the chrome and form together. Short displays keep the scrollable viewport.
+        var frame = (FrameworkElement)Content;
+        frame.Measure(new Size(Width, double.PositiveInfinity));
+        Height = Math.Min(MaxHeight, Math.Ceiling(frame.DesiredSize.Height));
+        Loaded += (_, _) => { _editor.NameInput.Focus(); _editor.NameInput.SelectAll(); };
     }
+
     internal static Brush ResourceBrush(string key) => (Brush)Application.Current.FindResource(key);
     internal static Button DialogButton(string label, bool primary) => new()
     {
@@ -145,6 +122,8 @@ public sealed class SettingsPage : UserControl
     private readonly TextBox _javaArguments;
     private readonly CheckBox _multiAccount;
     private readonly CheckBox _autoJoin;
+    private readonly CheckBox _betaUpdates;
+    private readonly CheckBox _introSound;
     private readonly CheckBox _discordPresence;
     private readonly CheckBox _downloadMap;
     private readonly RadioButton _windowed;
@@ -159,6 +138,8 @@ public sealed class SettingsPage : UserControl
     private bool _saved;
     public bool HasChanges => !_saved && (_installDirectory.Text != _originalBaseDirectory || _ramValue.Text != _source.RamGb.ToString()
         || _javaArguments.Text != _source.JavaArguments || (_multiAccount.IsChecked == true) != _source.MultiAccountEnabled
+        || (_betaUpdates.IsChecked == true) != _source.BetaUpdates
+        || (_introSound.IsChecked == true) != _source.IntroSoundEnabled
         || (_autoJoin.IsChecked == true) != _source.AutoJoinServer || (_downloadMap.IsChecked == true) != _source.DownloadsMap(_source.SelectedEdition)
         || (_discordPresence.IsChecked == true) != _source.DiscordRichPresence
         || SelectedWindowMode != _source.WindowMode
@@ -190,7 +171,7 @@ public sealed class SettingsPage : UserControl
         };
         var currentPack = new TextBlock
         {
-            Text = $"{edition.Name}   ·   Minecraft {source.MinecraftVersion}", Foreground = ProfileDialog.ResourceBrush("GoldBright"),
+            Text = $"{edition.Name}   ·   Minecraft {source.MinecraftVersion}", Foreground = ProfileDialog.ResourceBrush("GoldLetter"),
             VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold
         };
         Grid.SetColumn(currentPack, 1);
@@ -205,12 +186,6 @@ public sealed class SettingsPage : UserControl
         var discordState = Help(discordStatus?.Invoke() ?? "Sin vincular", new Thickness(0, 7, 12, 0)); discordInfo.Children.Add(discordState); discordBody.Children.Add(discordInfo);
         var discordButton = ProfileDialog.DialogButton(discordLinked?.Invoke() == true ? "Desvincular" : "Vincular Discord", false);
         AutomationProperties.SetAutomationId(discordButton, "ManageDiscordLink");
-        discordButton.Click += async (_, _) =>
-        {
-            discordButton.IsEnabled = false;
-            try { if (manageDiscord is not null) await manageDiscord(); }
-            finally { discordState.Text = discordStatus?.Invoke() ?? "Sin vincular"; discordButton.Content = discordLinked?.Invoke() == true ? "Desvincular" : "Vincular Discord"; discordButton.IsEnabled = true; }
-        };
         Grid.SetColumn(discordButton, 1); discordBody.Children.Add(discordButton); discord.Child = discordBody;
         var installation = Card();
         var installBody = new StackPanel();
@@ -245,7 +220,7 @@ public sealed class SettingsPage : UserControl
         Grid.SetColumn(browse, 2); pathRow.Children.Add(browse); installBody.Children.Add(pathRow);
         installation.Child = installBody;
         var game = Card();
-        var gameBody = new StackPanel(); gameBody.Children.Add(Title("Pantalla y conexión"));
+        var gameBody = new StackPanel(); gameBody.Children.Add(Title("Preferencias generales"));
         var modes = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
         RadioButton Mode(string label, string id, bool selected)
         {
@@ -278,6 +253,32 @@ public sealed class SettingsPage : UserControl
         _autoJoin = new CheckBox { IsChecked = source.AutoJoinServer, Style = (Style)Application.Current.FindResource("AccountToggle") };
         AutomationProperties.SetName(_autoJoin, "Entrar automáticamente al servidor"); AutomationProperties.SetAutomationId(_autoJoin, "AutoJoinServerToggle");
         Grid.SetColumn(_autoJoin, 1); joinRow.Children.Add(_autoJoin); gameBody.Children.Add(joinRow);
+        const string soundLabel = "Sonido de inicio del launcher";
+        var soundRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        soundRow.ColumnDefinitions.Add(new ColumnDefinition());
+        soundRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        soundRow.Children.Add(new TextBlock { Text = soundLabel, VerticalAlignment = VerticalAlignment.Center });
+        _introSound = new CheckBox { IsChecked = source.IntroSoundEnabled, Style = (Style)Application.Current.FindResource("AccountToggle"),
+            ToolTip = "Al desactivarlo, la animación se reproduce en silencio." };
+        AutomationProperties.SetName(_introSound, soundLabel);
+        AutomationProperties.SetAutomationId(_introSound, "IntroSoundToggle");
+        Grid.SetColumn(_introSound, 1);
+        soundRow.Children.Add(_introSound);
+        gameBody.Children.Add(soundRow);
+        const string betaLabel = "Recibir versiones beta del launcher";
+        var betaRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        betaRow.ColumnDefinitions.Add(new ColumnDefinition());
+        betaRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var betaText = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+        betaText.Children.Add(new TextBlock { Text = betaLabel, TextWrapping = TextWrapping.Wrap });
+        betaText.Children.Add(Help("Prueba novedades antes de su lanzamiento. Pueden contener errores. El cambio se aplica al reiniciar.", new Thickness(0, 3, 0, 0)));
+        betaRow.Children.Add(betaText);
+        _betaUpdates = new CheckBox { IsChecked = source.BetaUpdates, Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(_betaUpdates, betaLabel);
+        AutomationProperties.SetAutomationId(_betaUpdates, "BetaUpdatesToggle");
+        Grid.SetColumn(_betaUpdates, 1);
+        betaRow.Children.Add(_betaUpdates);
+        gameBody.Children.Add(betaRow);
         var presenceRow = new Grid();
         presenceRow.ColumnDefinitions.Add(new ColumnDefinition());
         presenceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -295,13 +296,32 @@ public sealed class SettingsPage : UserControl
         var mapRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
         mapRow.ColumnDefinitions.Add(new ColumnDefinition()); mapRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var mapText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        mapText.Children.Add(new TextBlock { Text = "Descargar el mapa del mundo" });
+        mapText.Children.Add(new TextBlock { Text = "Descargar el mapa del mundo precargado", TextWrapping = TextWrapping.Wrap });
         var usedBytes = mapBytes?.Invoke() ?? 0;
         mapText.Children.Add(Help("Entre 0,5 y 0,8 GB por mundo" + (usedBytes > 0 ? $" · ahora ocupa {usedBytes / 1_048_576d:0} MB" : "")
             + ". Sin él, el juego lo genera poco a poco.", new Thickness(0, 3, 12, 0)));
         mapRow.Children.Add(mapText);
         _downloadMap = new CheckBox { IsChecked = source.DownloadsMap(source.SelectedEdition), Style = (Style)Application.Current.FindResource("AccountToggle"), VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(_downloadMap, "Descargar el mapa del mundo"); AutomationProperties.SetAutomationId(_downloadMap, "DownloadMapToggle");
+        discordButton.Click += async (_, _) =>
+        {
+            var previousEdition = source.SelectedEdition;
+            discordButton.IsEnabled = false;
+            try { if (manageDiscord is not null) await manageDiscord(); }
+            finally
+            {
+                discordState.Text = discordStatus?.Invoke() ?? "Sin vincular";
+                discordButton.Content = discordLinked?.Invoke() == true ? "Desvincular" : "Vincular Discord";
+                discordButton.IsEnabled = true;
+                if (previousEdition == PackEdition.DestinyStaff && source.SelectedEdition == PackEdition.Destiny)
+                {
+                    currentPack.Text = $"{source.Destiny.Name}   ·   Minecraft {source.MinecraftVersion}";
+                    folderName.Text = "\\" + _installationFolderName;
+                    folderName.ToolTip = folderName.Text;
+                    _downloadMap.IsChecked = source.DownloadsMap(source.SelectedEdition);
+                }
+            }
+        };
+        AutomationProperties.SetName(_downloadMap, "Descargar el mapa del mundo precargado"); AutomationProperties.SetAutomationId(_downloadMap, "DownloadMapToggle");
         Grid.SetColumn(_downloadMap, 1); mapRow.Children.Add(_downloadMap); gameBody.Children.Add(mapRow);
         game.Child = gameBody;
         var memory = Card();
@@ -317,11 +337,31 @@ public sealed class SettingsPage : UserControl
         AutomationProperties.SetName(_ramSlider, "Memoria del juego en GB");
         _ramSlider.ValueChanged += (_, e) => { if (_syncingRam || _ramValue is null) return; _syncingRam = true; _ramValue.Text = ((int)Math.Round(e.NewValue)).ToString(); _syncingRam = false; };
         ramRow.Children.Add(_ramSlider);
-        _ramValue = new TextBox { Text = source.RamGb.ToString(), Width = 60, MaxLength = 4, TextAlignment = TextAlignment.Center, FontSize = 16, FontWeight = FontWeights.SemiBold, BorderThickness = new Thickness(0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 5, 2, 5) };
+        _ramValue = new TextBox { Text = source.RamGb.ToString(), Width = 60, MaxLength = 7, TextAlignment = TextAlignment.Center, FontSize = 16, FontWeight = FontWeights.SemiBold, BorderThickness = new Thickness(0), Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 5, 2, 5) };
         AutomationProperties.SetName(_ramValue, "Memoria en GB");
         AutomationProperties.SetAutomationId(_ramValue, "RamInput");
+        var warningText = new StackPanel();
+        var warningTitle = Title(MemoryPolicy.HighAllocationTitle);
+        warningTitle.TextWrapping = TextWrapping.Wrap;
+        warningTitle.Foreground = new SolidColorBrush(Color.FromRgb(255, 193, 108));
+        warningText.Children.Add(warningTitle);
+        var warningBody = Help(MemoryPolicy.HighAllocationHint, new Thickness(0, 5, 0, 0));
+        warningBody.Foreground = new SolidColorBrush(Color.FromRgb(245, 222, 194));
+        warningBody.FontSize = 13;
+        warningText.Children.Add(warningBody);
+        var ramWarning = new Border
+        {
+            Child = warningText, Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(15, 12, 15, 12),
+            Background = new SolidColorBrush(Color.FromRgb(54, 34, 23)), CornerRadius = new CornerRadius(8),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(205, 135, 59)), BorderThickness = new Thickness(3, 1, 1, 1)
+        };
+        AutomationProperties.SetLiveSetting(ramWarning, AutomationLiveSetting.Polite);
+        void UpdateRamWarning() => ramWarning.Visibility =
+            int.TryParse(_ramValue.Text, out var gb) && memoryPolicy.IsHighAllocation(gb) ? Visibility.Visible : Visibility.Collapsed;
+        UpdateRamWarning();
         _ramValue.TextChanged += (_, _) =>
         {
+            UpdateRamWarning();
             _ramValue.BorderBrush = ProfileDialog.ResourceBrush("Line");
             if (validation is not null) validation.Visibility = Visibility.Collapsed;
             if (_syncingRam || !int.TryParse(_ramValue.Text, out var value)) return;
@@ -339,7 +379,8 @@ public sealed class SettingsPage : UserControl
         valueContents.Children.Add(new TextBlock { Text = "GB", Foreground = ProfileDialog.ResourceBrush("Muted"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
         valueBadge.Child = valueContents;
         Grid.SetColumn(valueBadge, 1); ramRow.Children.Add(valueBadge);
-        memoryBody.Children.Add(ramRow); memory.Child = memoryBody;
+        memoryBody.Children.Add(ramRow);
+        memoryBody.Children.Add(ramWarning); memory.Child = memoryBody;
         var java = Card();
         var javaBody = new StackPanel();
         var javaHeading = new Grid();
@@ -459,6 +500,8 @@ public sealed class SettingsPage : UserControl
             catch (FormatException ex) { Error(ex.Message, _javaArguments); return; }
             var updated = new LauncherConfig { PlayerName = source.PlayerName, MicrosoftAccountId = source.MicrosoftAccountId, SelectedEdition = source.SelectedEdition, InstallDirectory = path,
                 MultiAccountEnabled = _multiAccount.IsChecked == true, Accounts = source.Accounts.ToList(), AutoJoinServer = _autoJoin.IsChecked == true,
+                BetaUpdates = _betaUpdates.IsChecked == true,
+                IntroSoundEnabled = _introSound.IsChecked == true,
                 DiscordRichPresence = _discordPresence.IsChecked == true,
                 GameWidth = width, GameHeight = height, WindowMode = SelectedWindowMode,
                 RamGb = ram, JavaArguments = _javaArguments.Text, MinecraftVersion = source.MinecraftVersion, FabricLoaderVersion = source.FabricLoaderVersion, Destiny = source.Destiny, DestinyLite = source.DestinyLite, DestinyStaff = source.DestinyStaff,

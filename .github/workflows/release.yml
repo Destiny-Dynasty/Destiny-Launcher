@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version X.Y.Z (must be newer than the installed release)'
+        description: 'Version X.Y.Z or X.Y.Z-beta.N'
         required: true
       packages_only:
         description: 'Build and test Linux packages without creating a release'
@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       prerelease:
-        description: 'Preview; clients will not install this release automatically'
+        description: 'Pre-release for the optional beta channel (requires X.Y.Z-beta.N)'
         type: boolean
         default: true
 permissions:
@@ -48,14 +48,21 @@ jobs:
       - name: Build Linux packages
         env:
           RELEASE_VERSION: ${{ inputs.version }}
+          PREVIEW: ${{ inputs.prerelease }}
         run: |
-          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          if [[ "$PREVIEW" == true ]]; then
+            [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]] || exit 1
+          else
+            [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          fi
           bash tools/package-linux.sh linux-x64 "$RELEASE_VERSION"
           bash tools/package-linux.sh linux-arm64 "$RELEASE_VERSION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: launcher-linux-packages
-          path: artifacts/linux/*.deb
+          path: |
+            artifacts/linux/*.deb
+            artifacts/linux/*.run
           if-no-files-found: error
   release:
     if: ${{ !inputs.packages_only }}
@@ -77,7 +84,7 @@ jobs:
           SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
           SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
-          if ($env:RELEASE_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          if ($env:RELEASE_VERSION -cnotmatch '^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$') { throw 'Invalid version' }
           if (-not $env:UPDATE_KEY) { throw 'LAUNCHER_UPDATE_PRIVATE_KEY is required; never publish an unauthenticated update.' }
           if ($env:WANT_SIGNPATH -eq 'true' -and (-not $env:SIGNPATH_TOKEN -or -not $env:SIGNPATH_ORG)) { throw 'SignPath is not configured.' }
       - name: Build, test and prepare signing inputs
@@ -173,7 +180,9 @@ jobs:
             if ($linuxPackages.Count -ne 2) { throw 'Both Linux architectures are required.' }
             ./tools/New-LauncherReleaseManifest.ps1 -Version $env:RELEASE_VERSION -SetupPath "$folder/DestinyLauncherSetup.exe" -SigningKeyPath $key -OutputPath $folder -Changelog $notes -LinuxPackagePaths $linuxPackages.FullName
           } finally { if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Force} }
-          $files=@(Get-ChildItem "$folder/*.exe", "$folder/launcher-update*.json", "$folder/launcher-update*.sig", 'artifacts/release/linux/*.deb') + @(Get-Item artifacts/release/payload/DestinyLauncher-win-x64.zip)
+          $assistants = @(Get-ChildItem 'artifacts/release/linux/*.run')
+          if ($assistants.Count -ne 2) { throw 'Both Linux setup assistants are required.' }
+          $files=$assistants + @(Get-ChildItem "$folder/*.exe", "$folder/launcher-update*.json", "$folder/launcher-update*.sig", 'artifacts/release/linux/*.deb') + @(Get-Item artifacts/release/payload/DestinyLauncher-win-x64.zip)
           $files | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content "$folder/SHA256SUMS.txt"
           $releaseArgs=@('release','create',"v$env:RELEASE_VERSION",'--repo','Destiny-Dynasty/Destiny-Launcher','--target',$env:GITHUB_SHA,'--draft','--title',"Destiny Launcher $env:RELEASE_VERSION",'--generate-notes')
           if($env:PREVIEW -eq 'true'){$releaseArgs+='--prerelease'}

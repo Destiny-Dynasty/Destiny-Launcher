@@ -23,13 +23,15 @@ internal static class Program
             System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(LibVLCSharp.Shared.Core).Assembly,
                 (name, assembly, searchPath) => name == "libvlc" && System.Runtime.InteropServices.NativeLibrary.TryLoad("libvlc.so.5", assembly, searchPath, out var handle) ? handle : IntPtr.Zero);
         Directory.CreateDirectory(_output);
+        if (args.Contains("--live-anonymous-install")) return CheckAnonymousInstallAsync().GetAwaiter().GetResult();
         AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();
         if (args.Contains("--video-only")) return VideoAudit.Run(_output);
-        if (args.Contains("--update-ui-only")) return UpdateWindowAudit.Run();
+        if (args.Contains("--update-ui-only")) return UpdateWindowAudit.Run(_output);
         SynchronizationContext.SetSynchronizationContext(null);
         try
         {
             AuditDiscord().GetAwaiter().GetResult();
+            AuditStaffGate();
             if (args.Contains("--discord-only"))
             {
                 File.WriteAllText(Path.Combine(_output, "results.json"), JsonSerializer.Serialize(Passed, new JsonSerializerOptions { WriteIndented = true }));
@@ -38,9 +40,11 @@ internal static class Program
             }
             AuditPortraits().GetAwaiter().GetResult();
             AuditNews().GetAwaiter().GetResult();
-            AuditStaffGate();
             AuditVideoPlaybackPolicy();
             AuditIndividualRemoval();
+            AuditPreferences();
+            AuditCatalogAndOfflineLaunch().GetAwaiter().GetResult();
+            AuditStartupWindow();
             AuditLauncherUpdates().GetAwaiter().GetResult();
             AuditLinuxFloatingMod().GetAwaiter().GetResult();
             var defaults = new ConfigService(Paths("autojoin-default"));
@@ -56,6 +60,106 @@ internal static class Program
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
+    private static async Task<int> CheckAnonymousInstallAsync()
+    {
+        const PackEdition edition = PackEdition.DestinyLite;
+        var root = Path.GetFullPath(Path.Combine(_output, "lite-" + Guid.NewGuid().ToString("N")));
+        if (Directory.Exists(root) || Path.GetDirectoryName(root) != Path.TrimEndingDirectorySeparator(_output))
+            throw new InvalidOperationException("Expected a new isolated path.");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var launcher = new LinuxLauncherService(root);
+            if (launcher.Paths.GameDirectory != Path.Combine(root, "instances", "Destiny"))
+                throw new InvalidOperationException("Unexpected test instance.");
+            launcher.SelectEdition(edition);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+            var progress = new Progress<(string status, double value)>(p =>
+            {
+                if (!p.status.Contains(" bytes")) Console.WriteLine(p.status);
+            });
+            var manifest = await launcher.InstallGameAsync(edition, progress, timeout.Token);
+            var check = new PackUpdateCheck(manifest, [], [], []);
+            var ui = LauncherPresentation.Describe(launcher.InstalledVersion(edition), check, false, null, false);
+            if (ui.Action != "JUGAR" || launcher.Settings.PlayerName.Length != 0 ||
+                Directory.Exists(Path.Combine(launcher.Paths.GameDirectory, "saves")) ||
+                !Directory.Exists(Path.Combine(launcher.Paths.GameDirectory, "libraries")))
+                throw new InvalidOperationException("Expected a ready installation with no player and no game launch.");
+            Console.WriteLine($"PASS: anonymous Lite installation {manifest.Version} -> {ui.Action}");
+            return 0;
+        }
+        finally
+        {
+            InstallationDataService.RejectLinks(root);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void AuditPreferences()
+    {
+        var root = Paths("preferences").Root;
+        using var launcher = new LinuxLauncherService(root);
+        var draft = launcher.CopySettings();
+        Assert(draft.DownloadsMap(PackEdition.Destiny) && !draft.DownloadsMap(PackEdition.DestinyLite),
+            "The map is enabled by default for the full edition only among public packs");
+        draft.DownloadMapPackages[PackEdition.Destiny] = false;
+        draft.DownloadMapPackages[PackEdition.DestinyLite] = true;
+        draft.AutoJoinServer = true;
+        draft.IntroSoundEnabled = false;
+        Assert(!draft.BetaUpdates, "Stable channel is the default");
+        draft.BetaUpdates = true;
+        Assert(launcher.Settings.DownloadsMap(PackEdition.Destiny), "Edits do not change live preferences before saving");
+        launcher.ApplySettings(draft);
+        using var restored = new LinuxLauncherService(root);
+        Assert(restored.Settings.BetaUpdates, "Beta preference survives restart");
+        Assert(!restored.Settings.DownloadsMap(PackEdition.Destiny) && restored.Settings.DownloadsMap(PackEdition.DestinyLite)
+            && restored.Settings.AutoJoinServer && !restored.Settings.IntroSoundEnabled, "Map, autojoin and intro preferences persist independently");
+        var invalid = restored.CopySettings();
+        invalid.InstallDirectory = Path.Combine(root, "not-saved");
+        invalid.RamGb = int.MaxValue;
+        try { restored.ApplySettings(invalid); }
+        catch (InvalidOperationException) { }
+        Assert(restored.Paths.InstallDirectory == draft.InstallDirectory && restored.Settings.RamGb == draft.RamGb,
+            "A rejected save leaves the current installation and settings intact");
+    }
+
+    private static async Task AuditCatalogAndOfflineLaunch()
+    {
+        var status = HttpStatusCode.OK;
+        var requestedStaff = false;
+        using var http = new HttpClient(new FakeHttp(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("destiny-staff.json")) requestedStaff = true;
+            var code = path.EndsWith("destiny-lite.json") ? HttpStatusCode.ServiceUnavailable : status;
+            return Task.FromResult(Json(new { schemaVersion = 2, packId = "destiny", version = "1.2.3", minecraftVersion = "1.20.1",
+                javaVersion = 21, fabricLoaderVersion = "0.19.5", files = new[] { new { path = "mods/a.jar", size = 4,
+                sha256 = new string('a', 64), url = "https://example.invalid/a.jar" } } }, code));
+        }));
+        using var launcher = new LinuxLauncherService(Paths("partial-catalog").Root, http);
+        var results = await launcher.RefreshCatalogAsync();
+        Assert(!requestedStaff && results is [{ Edition: PackEdition.Destiny }] && launcher.CatalogErrors.ContainsKey(PackEdition.DestinyLite),
+            "An unavailable Lite manifest does not disable Destiny or request a hidden edition");
+        var progress = new Progress<(string, double)>();
+        var pack = new PackDefinition();
+        status = HttpStatusCode.ServiceUnavailable;
+        await Throws<HttpRequestException>(() => launcher.PreparePackForPlayAsync(pack, progress, default), "An offline first install cannot start an empty game");
+        new ConfigService(launcher.Paths).SaveInstalled("destiny", "1.2.2", 17);
+        Assert(await launcher.PreparePackForPlayAsync(pack, progress, default) is null && pack.Version == "1.2.2" && pack.JavaVersion == 17,
+            "A temporary manifest outage keeps the installed pack and its Java version");
+        status = HttpStatusCode.NotFound;
+        await Throws<HttpRequestException>(() => launcher.PreparePackForPlayAsync(pack, progress, default), "A missing manifest is not a transient server failure");
+        await Throws<OperationCanceledException>(() => launcher.PreparePackForPlayAsync(pack, progress, new CancellationToken(true)),
+            "A cancelled request never launches the installed game");
+    }
+
+    private static void AuditStartupWindow()
+    {
+        const string clients = "0x1  0  127   10 10 1024 768 host Minecraft\n0x2  0  27  10 10 1 1 host helper\n0x3  0  27   0 0 960 540 host Destiny";
+        Assert(LinuxGameWindow.FindWindow(clients, 27) == "0x3", "Startup ignores unrelated clients and invisible helper windows");
+        Assert(LinuxGameWindow.FindWindow(clients, 7) is null, "Startup never attaches to another Java process");
+    }
+
     private static async Task AuditLinuxFloatingMod()
     {
         var version = 1;
@@ -132,11 +236,51 @@ internal static class Program
         Assert(found == release, "Linux resolves the correctly signed release for its architecture");
         var path = await updater.DownloadAsync(found!, new Progress<double>(), CancellationToken.None);
         Assert(File.ReadAllBytes(path).SequenceEqual(payload), "Linux stages a package only after verifying its hash and size");
+        await Throws<OperationCanceledException>(() => updater.DownloadAsync(found!, new Progress<double>(), new CancellationToken(true)),
+            "Cancelling an update leaves the previously verified download intact");
+        Assert(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.part").Any(), "Cancelled packages leave no partial download");
+        var betaUrl = url.Replace("2.0.0", "2.1.0-beta.2");
+        var beta = release with { InstallerUrl = betaUrl, Version = "2.1.0-beta.2" };
+        var betaBytes = JsonSerializer.SerializeToUtf8Bytes(beta);
+        var betaJson = betaUrl.Replace("destiny-launcher_2.1.0-beta.2_amd64.deb", "launcher-update-linux-x64.json");
+        var betaSig = betaJson.Replace(".json", ".sig");
+        responses[betaJson] = betaBytes;
+        responses[betaSig] = key.SignData(betaBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        responses[betaUrl] = payload;
+        responses["https://api.github.com/repos/Destiny-Dynasty/Destiny-Launcher/releases?per_page=20"] =
+            JsonSerializer.SerializeToUtf8Bytes(new[] { new { draft = false, prerelease = true, tag_name = "v2.1.0-beta.2", assets = new[] {
+                new { name = "launcher-update-linux-x64.json", browser_download_url = betaJson },
+                new { name = "launcher-update-linux-x64.sig", browser_download_url = betaSig } } } });
+        Assert(await updater.CheckAsync(default, true) == beta, "Linux resolves signed beta metadata");
+        var betaPath = await updater.DownloadAsync(beta, new Progress<double>(), default);
+        Assert(Path.GetFileName(betaPath) == "destiny-launcher_2.1.0-beta.2_amd64.deb", "Linux stages the exact beta package");
         responses[url] = Encoding.UTF8.GetBytes("corrupt deb fixture!");
         await Throws<InvalidDataException>(() => updater.DownloadAsync(found!, new Progress<double>(), CancellationToken.None), "Corrupt Linux package is rejected");
         Assert(File.ReadAllBytes(path).SequenceEqual(payload), "A failed download preserves the previously verified package");
         using var current = new LauncherUpdateService(Paths("launcher-update-current"), new HttpClient(new FakeHttp(request => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(responses[request.RequestUri!.AbsoluteUri]) }))), publicKey, new Version(2, 0, 0), "fixture", "linux-x64");
         Assert(await current.CheckAsync(CancellationToken.None) is null, "Linux does not offer the installed or an older version");
+        var arm = release with { Platform = "linux-arm64", InstallerUrl = url.Replace("amd64", "arm64") };
+        var armMetadata = JsonSerializer.SerializeToUtf8Bytes(arm);
+        var armPrefix = arm.InstallerUrl[..(arm.InstallerUrl.LastIndexOf('/') + 1)] + "launcher-update-linux-arm64";
+        var armAssets = new Dictionary<string, byte[]>
+        {
+            ["https://api.github.com/repos/Destiny-Dynasty/Destiny-Launcher/releases/latest"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                draft = false, prerelease = false, tag_name = "v2.0.0",
+                assets = new[] { ".json", ".sig" }.Select(ext => new { name = "launcher-update-linux-arm64" + ext, browser_download_url = armPrefix + ext })
+            }),
+            [armPrefix + ".json"] = armMetadata,
+            [armPrefix + ".sig"] = key.SignData(armMetadata, HashAlgorithmName.SHA256, RSASignaturePadding.Pss),
+            [arm.InstallerUrl] = payload
+        };
+        using var armHttp = new HttpClient(new FakeHttp(request => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent(armAssets[request.RequestUri!.AbsoluteUri]) })));
+        using var armUpdater = new LauncherUpdateService(Paths("update-arm64"), armHttp, publicKey, new Version(1, 3, 1), "fixture", "linux-arm64");
+        var armFound = await armUpdater.CheckAsync(default);
+        Assert(armFound == arm, "ARM64 resolves its own signed release");
+        var armPath = await armUpdater.DownloadAsync(armFound!, new Progress<double>(), default);
+        Assert(Path.GetFileName(armPath) == "destiny-launcher_2.0.0_arm64.deb" && File.ReadAllBytes(armPath).SequenceEqual(payload),
+            "ARM64 stages a verified Debian package with the expected architecture");
         bytes[0] ^= 1;
         try { LauncherUpdateService.VerifyManifest(bytes, signature, publicKey, "linux-x64"); throw new Exception("Tampered metadata was accepted"); }
         catch (InvalidDataException) { Passed.Add("Tampered Linux update metadata is rejected"); }
@@ -303,6 +447,19 @@ internal static class Program
         launcher.SetStaffAccess(true); launcher.SelectEdition(PackEdition.DestinyStaff);
         launcher.SetStaffAccess(false);
         Assert(launcher.Settings.SelectedEdition == PackEdition.Destiny && !launcher.StaffAllowed, "Revoking Staff access resets the selected edition before launch");
+        new ConfigService(launcher.Paths).SaveInstalled("destiny-staff", "1.0");
+        launcher.RegisterExistingInstallations();
+        launcher.SelectEdition(PackEdition.DestinyStaff);
+        launcher.SetStaffAccess(false);
+        Assert(launcher.StaffVisible && !launcher.StaffAllowed && launcher.Settings.SelectedEdition == PackEdition.DestinyStaff, "Installed Staff remains selectable without access");
+        try
+        {
+            launcher.LaunchOfflineAsync(PackEdition.DestinyStaff, "Test", new Progress<(string, double)>()).GetAwaiter().GetResult();
+            throw new InvalidOperationException("Staff launched without permission");
+        }
+        catch (UnauthorizedAccessException) { Passed.Add("Local Staff requires permission to play"); }
+        launcher.RemoveInstance("destiny-staff");
+        Assert(!launcher.StaffVisible && launcher.Settings.SelectedEdition == PackEdition.Destiny, "Staff disappears after local uninstall");
         Assert(launcher.Settings.InstallDirectory.StartsWith(_output, StringComparison.OrdinalIgnoreCase), "Isolated previews cannot select the real installation by default");
     }
     private sealed class FakeHttp(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler

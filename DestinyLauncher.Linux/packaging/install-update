@@ -10,7 +10,8 @@ expected_hash=$2
 expected_version=$3
 case "$expected_hash" in *[!0-9a-f]*|'') exit 2;; esac
 [ "${#expected_hash}" -eq 64 ] || exit 2
-case "$expected_version" in *[!0-9.]*|'') exit 2;; esac
+case "$expected_version" in *[!0-9.~beta]*|'') exit 2;; esac
+printf '%s\n' "$expected_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(~beta\.[1-9][0-9]*)?$' || exit 2
 
 installed=$(/usr/bin/dpkg-query -W -f='${Version}' destiny-launcher)
 [ "$(/usr/bin/dpkg-query -W -f='${Status}' destiny-launcher)" = 'install ok installed' ]

@@ -215,6 +215,36 @@ using var canceled = new CancellationTokenSource(); canceled.Cancel();
 await RejectAsync(() => updater.DownloadAsync(release, new Progress<double>(), canceled.Token), "Canceling an update never launches its installer");
 using var old = new LauncherUpdateService(updatePaths, new HttpClient(new FixtureHandler(responses)), publicKey, new Version(10, 0, 0), "missing");
 Check(await old.CheckAsync(CancellationToken.None) is null, "Older server releases cannot downgrade the launcher");
+const string betaFeed = "https://api.github.com/repos/Destiny-Dynasty/Destiny-Launcher/releases?per_page=20";
+var stableJson = Encoding.UTF8.GetString(feed);
+string Preview(string v) => stableJson.Replace("9.0.0", v).Replace("\"prerelease\":false", "\"prerelease\":true");
+var betaRelease = release with { Version = "9.1.0-beta.10", InstallerUrl = release.InstallerUrl.Replace("9.0.0", "9.1.0-beta.10") };
+var betaBytes = JsonSerializer.SerializeToUtf8Bytes(betaRelease);
+var betaManifestUrl = betaRelease.InstallerUrl.Replace("DestinyLauncherSetup.exe", "launcher-update.json");
+var betaSignatureUrl = betaRelease.InstallerUrl.Replace("DestinyLauncherSetup.exe", "launcher-update.sig");
+responses[betaManifestUrl] = betaBytes;
+responses[betaSignatureUrl] = key.SignData(betaBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+responses[betaRelease.InstallerUrl] = payload;
+responses[betaFeed] = Encoding.UTF8.GetBytes("[" + string.Join(",", Preview("9.1.0-beta.2"), Preview("9.1.0-beta.10"),
+    Preview("10.0.0-beta.1").Replace("\"draft\":false", "\"draft\":true"), Preview("11.0.0-rc.1"),
+    Preview("11.0.0"), stableJson.Replace("9.0.0","12.0.0-beta.1"), stableJson) + "]");
+Check(await updater.CheckAsync(default) == release, "Stable installations ignore previews");
+Check(await updater.CheckAsync(default, true) == betaRelease, "Beta selects the newest signed version regardless of feed order");
+Check(File.ReadAllBytes(await updater.DownloadAsync(betaRelease, new Progress<double>(), default)).SequenceEqual(payload), "Verified beta download");
+LauncherUpdateService Client(int minor, int? beta) => new(updatePaths, new HttpClient(new FixtureHandler(responses)), publicKey, new Version(9,minor,0), "fixture", currentBeta: beta);
+using var betaClient = Client(1,9);
+Check(await betaClient.CheckAsync(default, true) == betaRelease, "Beta 10 follows beta 9");
+Check(await betaClient.CheckAsync(default) is null, "Opting out never downgrades");
+responses[betaManifestUrl] = bytes;
+responses[betaSignatureUrl] = signature;
+await RejectAsync(() => updater.CheckAsync(default, true), "A signed stable manifest cannot masquerade as a beta");
+responses[betaFeed] = Encoding.UTF8.GetBytes($"[{Preview("9.0.0-beta.10")},{stableJson}]");
+using var toStable = Client(0,10);
+Check(await toStable.CheckAsync(default, true) == release && await toStable.CheckAsync(default) == release, "Both channels promote a beta to stable");
+using var finalClient = Client(0,null);
+Check(await finalClient.CheckAsync(default, true) is null, "Final supersedes its betas");
+foreach (var malformed in new[] { "9.0.0-beta.0", "9.0.0-beta.01", "9.0.0-beta.-1", "9.0.0-beta", "9.0.0-beta.2/a", "9.0.0-rc.1" })
+    Check(!LauncherVersion.TryParse(malformed, out _), "Unsupported release ignored: " + malformed);
 var commandLine = LauncherUpdateService.InstallCommand("fixture.exe", @"C:\Folder With Spaces\Launcher");
 Check(!commandLine.UseShellExecute && commandLine.ArgumentList.Contains(@"/DIR=C:\Folder With Spaces\Launcher") && commandLine.ArgumentList.Contains("/AUTORESTART=1"),
     "Silent upgrade preserves quoted install paths and requests restart after its parent exits");

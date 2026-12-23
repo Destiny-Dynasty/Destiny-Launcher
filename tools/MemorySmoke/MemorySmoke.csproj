@@ -6,5 +6,6 @@
     <Compile Include="../../DestinyLauncher/Services/LauncherPaths.cs" Link="LauncherPaths.cs" />
     <Compile Include="../../DestinyLauncher/Models/LauncherModels.cs" Link="LauncherModels.cs" />
     <Compile Include="../../DestinyLauncher.Core/Services/IntroFrameBuffer.cs" Link="IntroFrameBuffer.cs" />
+    <Compile Include="../../DestinyLauncher.Core/Services/IntroTiming.cs" Link="IntroTiming.cs" />
   </ItemGroup>
 </Project>

@@ -37,6 +37,17 @@ public sealed class MinecraftGameSession : IDisposable
         catch { presence?.Dispose(); process.Dispose(); throw; }
     }
 
+    // The caller owns this exact process. Never search for or stop other Java sessions.
+    public static async Task StopStartupAsync(Process process)
+    {
+        if (!process.HasExited)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (Exception) when (process.HasExited) { }
+        }
+        await process.WaitForExitAsync(CancellationToken.None);
+    }
+
     private async Task CaptureErrorsAsync(StreamReader reader)
     {
         var buffer = new char[2048];
@@ -65,10 +76,10 @@ public sealed class MinecraftGameSession : IDisposable
 
     internal void ObservePresence(DiscordPresenceRules rules, Action<string> update) => _presence?.Observe(rules, update);
 
-    internal Task CompleteAsync()
+    internal Task CompleteAsync(bool aborted = false)
     {
         _presence?.Stop();
-        return _profileSession?.CompleteAsync() ?? Task.CompletedTask;
+        return _profileSession?.CompleteAsync(aborted) ?? Task.CompletedTask;
     }
 
     public void Dispose()

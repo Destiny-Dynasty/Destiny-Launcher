@@ -7,6 +7,8 @@
 
 # Generated visual previews and local editor state.
 /artifacts/
+/.launcher-signing-path
+launcher-update-private.pem
 .vs/
 .idea/
 *.user

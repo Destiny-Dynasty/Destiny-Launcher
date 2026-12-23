@@ -14,6 +14,7 @@
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <ResourceDictionary>
+            <Geometry x:Key="StaffLockIcon">M4,7 V5 A4,4 0 0 1 12,5 V7 H10 V5 A2,2 0 0 0 6,5 V7 H4 Z M3,7 H13 Q15,7 15,9 V16 Q15,18 13,18 H3 Q1,18 1,16 V9 Q1,7 3,7 Z M7,13 L7,15 H9 V13 A1.6,1.6 0 1 0 7,13 Z</Geometry>
             <BitmapImage x:Key="OfficialBrand" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-dynasty.png"
                          DecodePixelHeight="672" CacheOption="OnLoad"/>
             <BitmapImage x:Key="Kingdom" UriSource="/DestinyLauncher;component/Assets/Video/reino-poster.jpg" CacheOption="OnLoad"/>
@@ -21,6 +22,8 @@
             <!-- Decode a shared, small source first; Fant resampling then resolves the final DPI size.
                  Use the same Engaste tree as the application icon. -->
             <BitmapImage x:Key="SmallEmblem" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-emblem.png" DecodePixelWidth="112" CacheOption="OnLoad"/>
+            <BitmapImage x:Key="LiteEmblem" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-lite.png" DecodePixelWidth="112" CacheOption="OnLoad"/>
+            <BitmapImage x:Key="StaffEmblem" UriSource="/DestinyLauncher;component/Assets/Brand/destiny-staff.png" DecodePixelWidth="112" CacheOption="OnLoad"/>
             <Style x:Key="SmallBrandMark" TargetType="Image">
                 <Setter Property="Source" Value="{StaticResource SmallEmblem}"/>
                 <Setter Property="Stretch" Value="Uniform"/>
@@ -44,10 +47,10 @@
                     </Rectangle>
                 </Grid>
                 <Grid x:Name="Hero" ClipToBounds="True">
-                    <Image x:Name="HeroPoster" Source="{StaticResource Kingdom}" Stretch="UniformToFill"
-                           HorizontalAlignment="Left" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <MediaElement x:Name="HeroVideo" LoadedBehavior="Manual" UnloadedBehavior="Close" Stretch="UniformToFill"
                                   HorizontalAlignment="Left" VerticalAlignment="Top" IsMuted="True" Volume="0" Opacity="0" Focusable="False"/>
+                    <Image x:Name="HeroPoster" Source="{StaticResource Kingdom}" Stretch="UniformToFill"
+                           HorizontalAlignment="Left" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <Rectangle>
                         <Rectangle.Fill>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,.05">
@@ -71,7 +74,7 @@
                     </Rectangle>
                 </Grid>
             </Grid>
-            <Border x:Name="TitleBarSurface" BorderBrush="#40E4C68E" BorderThickness="0,0,0,1" Background="#800A0D12">
+            <Border x:Name="TitleBarSurface" BorderBrush="#40E7C771" BorderThickness="0,0,0,1" Background="#800A0D12">
                 <Grid Margin="18,0,10,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
@@ -109,14 +112,14 @@
                         <Button x:Name="ProfileButton" Click="Profile_Click" Padding="8,5" HorizontalContentAlignment="Stretch" Background="Transparent"
                                 BorderThickness="0" ToolTip="Editar tu nombre de jugador" AutomationProperties.Name="Editar nombre de jugador">
                             <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
-                                <Border Height="36" Background="#292526" BorderBrush="{StaticResource GoldDim}" BorderThickness="1" CornerRadius="5">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+                                <Border x:Name="ProfileAvatar" Width="36" Height="36" Margin="0,0,10,0" Visibility="Collapsed" Background="#292526" BorderBrush="{StaticResource GoldDim}" BorderThickness="1" CornerRadius="5">
                                     <Grid Margin="3">
-                                        <TextBlock x:Name="PlayerInitial" Text="D" FontFamily="{StaticResource DisplayFont}" FontSize="18" Foreground="{StaticResource GoldBright}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        <TextBlock x:Name="PlayerInitial" FontFamily="{StaticResource DisplayFont}" FontSize="18" Foreground="{StaticResource GoldLetter}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                         <Image x:Name="PlayerHead" Visibility="Collapsed" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                                     </Grid>
                                 </Border>
-                                <StackPanel x:Name="AccountCaption" Margin="10,0,13,0" Grid.Column="1" VerticalAlignment="Center">
+                                <StackPanel x:Name="AccountCaption" Margin="0,0,13,0" Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock x:Name="PlayerNameText" Text="Añadir nombre" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                     <StackPanel x:Name="PlayerAccountType" Orientation="Horizontal" Margin="0,2,0,0" Visibility="Collapsed"/>
                                 </StackPanel>
@@ -125,7 +128,7 @@
                         </Button>
                     </StackPanel>
                     <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Border Width="1" Height="24" Background="#45E4C68E" Margin="10,0"/>
+                        <Border Width="1" Height="24" Background="#45E7C771" Margin="10,0"/>
                         <Button Style="{StaticResource WindowControl}" Click="Minimize_Click" ToolTip="Minimizar" AutomationProperties.Name="Minimizar"><Path Data="{x:Static local:IconGlyphs.Minimize}" Width="11" Height="11" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1"/></Button>
                         <Button Style="{StaticResource CloseControl}" Click="Close_Click" ToolTip="Cerrar" AutomationProperties.Name="Cerrar"><Path Data="{x:Static local:IconGlyphs.Close}" Width="12" Height="12" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"/></Button>
                     </StackPanel>
@@ -155,16 +158,19 @@
                             <Image x:Name="HeroMark" Source="{StaticResource OfficialBrand}" Stretch="Uniform" HorizontalAlignment="Center"
                                    RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Destiny Dynasty"/>
                             <Button x:Name="ManageInstallationButton" Click="Installation_Click" HorizontalContentAlignment="Stretch"
-                                    Background="#CB10141A" Padding="10,9,17,9" BorderBrush="#6ADEC69C"
+                                    Background="#CB10141A" Padding="10,9,17,9" BorderBrush="#80DFB750"
                                     ToolTip="Cambiar de edición o gestionar la instalación" AutomationProperties.Name="Administrar instalación">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="43"/><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
-                                    <Border x:Name="EditionArtwork" Height="43" CornerRadius="3" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Image x:Name="EditionArtwork" Height="43" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                                     <StackPanel Grid.Column="1" Margin="13,0,5,0" VerticalAlignment="Center">
-                                        <TextBlock x:Name="EditionText" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <DockPanel>
+                                            <Path x:Name="HomeStaffLock" Data="{StaticResource StaffLockIcon}" Width="12" Height="15" Fill="#F3D176" Stretch="Uniform" Margin="0,0,7,0" Visibility="Collapsed"/>
+                                            <TextBlock x:Name="EditionText" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
                                         <TextBlock x:Name="VersionText" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <Path Grid.Column="2" Data="M1 6 L6 1 L11 6 M1 11 L6 16 L11 11" Width="12" Height="16" Stroke="{StaticResource GoldBright}" StrokeLineJoin="Round" StrokeThickness="1.4" Stretch="Uniform"/>
+                                    <Path Grid.Column="2" Data="M1 6 L6 1 L11 6 M1 11 L6 16 L11 11" Width="12" Height="16" Stroke="#F3D176" StrokeLineJoin="Round" StrokeThickness="1.4" Stretch="Uniform"/>
                                 </Grid>
                             </Button>
                             <Grid Margin="0,12,0,0">
@@ -181,8 +187,8 @@
                                     </Viewbox>
                                 </Button>
                                 <Button x:Name="GameOptionsButton" Grid.Column="1" Width="56" Margin="10,0,0,0" Padding="0" Background="#C911151C"
-                                        BorderBrush="#8CD5B579" Click="GameOptions_Click" ToolTip="Opciones del juego" AutomationProperties.Name="Opciones del juego">
-                                    <Path Data="M0 3 A2 2 0 1 0 4 3 A2 2 0 1 0 0 3 M8 3 A2 2 0 1 0 12 3 A2 2 0 1 0 8 3 M16 3 A2 2 0 1 0 20 3 A2 2 0 1 0 16 3" Width="20" Height="6" Fill="{StaticResource GoldBright}"/>
+                                        BorderBrush="#A0DFB750" Click="GameOptions_Click" ToolTip="Opciones del juego" AutomationProperties.Name="Opciones del juego">
+                                    <Path Data="M0 3 A2 2 0 1 0 4 3 A2 2 0 1 0 0 3 M8 3 A2 2 0 1 0 12 3 A2 2 0 1 0 8 3 M16 3 A2 2 0 1 0 20 3 A2 2 0 1 0 16 3" Width="20" Height="6" Fill="#F3D176"/>
                                 </Button>
                                 <TextBlock x:Name="Confirmation" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Center" Foreground="{StaticResource Success}" FontSize="12"
                                            FontWeight="SemiBold" Margin="0,14,0,0" TextTrimming="CharacterEllipsis"
@@ -213,21 +219,135 @@
                                     <Path Data="{x:Static local:IconGlyphs.TatnikHost}" Width="21" Height="21" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                 </Button>
                             </StackPanel>
-                            <Border Width="1" Height="15" Background="#66C4B29C" Margin="10,0,16,0"/>
+                            <Border Width="1" Height="15" Background="#70DFB750" Margin="10,0,16,0"/>
                             <TextBlock x:Name="LauncherVersionText" FontSize="11" Foreground="{StaticResource Ink}" Opacity=".7" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TestModeText" Text="DATOS AISLADOS" Foreground="{StaticResource Gold}" FontSize="9" Margin="15,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            <TextBlock x:Name="TestModeText" Text="DATOS AISLADOS" Foreground="{StaticResource GoldLetter}" FontSize="9" Margin="15,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                         </StackPanel>
+                        <Border x:Name="ServerBadge" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,18,0,0" BorderThickness="1" CornerRadius="8">
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#F7DD86" Offset="0"/><GradientStop Color="#99702C" Offset=".42"/>
+                                    <GradientStop Color="#DFB750" Offset=".77"/><GradientStop Color="#896220" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#FA312716" Offset="0"/><GradientStop Color="#FA14171D" Offset=".38"/><GradientStop Color="#F6090E14" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border Margin="3" BorderThickness="1" BorderBrush="#50DFB750" CornerRadius="5" Padding="6,4,12,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="40" Height="40" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <Ellipse x:Name="ServerHalo" Fill="{Binding Fill, ElementName=ServerDot}" Opacity=".12">
+                                            <Ellipse.OpacityMask>
+                                                <RadialGradientBrush>
+                                                    <GradientStop Color="White" Offset=".48"/>
+                                                    <GradientStop Color="Transparent" Offset="1"/>
+                                                </RadialGradientBrush>
+                                            </Ellipse.OpacityMask>
+                                        </Ellipse>
+                                        <Path Data="M20,1 L35.5,20 20,39 4.5,20 Z M3,16 L.8,20 3,24 M37,16 L39.2,20 37,24" StrokeThickness="1">
+                                            <Path.Stroke>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint=".75,1">
+                                                    <GradientStop Color="#9E751E" Offset="0"/>
+                                                    <GradientStop Color="#FFF0AC" Offset=".32"/>
+                                                    <GradientStop Color="#C7932D" Offset=".55"/>
+                                                    <GradientStop Color="#FFE797" Offset=".82"/>
+                                                    <GradientStop Color="#AC7321" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Path.Stroke>
+                                        </Path>
+                                        <Path Data="M20,4 L33,20 20,36 7,20 Z" Fill="#120F0A" Stroke="#E1B747" StrokeThickness=".85"/>
+                                        <Path Data="M7,20 L20,4 33,20 20,6 Z" Fill="#FFF0AB"/>
+                                        <Grid x:Name="StaticGem">
+                                            <Path x:Name="ServerDot" Data="M20,6 L31.5,20 20,34 8.5,20 Z" Fill="#CED7E6"/>
+                                            <Path Data="M20,6 L31.5,20 20,34 8.5,20 Z">
+                                                <Path.Fill>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint=".55,1">
+                                                        <GradientStop Color="#99FFFFFF" Offset=".08"/>
+                                                        <GradientStop Color="#18FFFFFF" Offset=".45"/>
+                                                        <GradientStop Color="#12020A18" Offset=".54"/>
+                                                        <GradientStop Color="#97050C19" Offset=".93"/>
+                                                    </LinearGradientBrush>
+                                                </Path.Fill>
+                                            </Path>
+                                            <Path Data="M8.5,20 L20,6 15,17 Z M20,6 L25,17 31.5,20 Z M15,23 L20,34 25,23 20,27 Z" Fill="#59010C18"/>
+                                            <Path Data="M8.5,20 L15,17 15,23 Z M20,6 L20,13 15,17 Z M25,17 L31.5,20 25,23 Z" Fill="#64FFFFFF"/>
+                                            <Path Data="M20,6 L25,17 20,13 Z M31.5,20 L20,34 25,23 Z M8.5,20 L20,34 15,23 Z" Fill="#67061222"/>
+                                            <Path Data="M8.5,20 L15,23 20,34 13,24 Z M31.5,20 L25,23 20,34 27,24 Z" Fill="#4DFFFFFF"/>
+                                            <Path Data="M20,13 L25,17 25,23 20,27 15,23 15,17 Z">
+                                                <Path.Fill>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint=".65,1">
+                                                        <GradientStop Color="#72FFFFFF" Offset="0"/>
+                                                        <GradientStop Color="#0FFFFFFF" Offset=".42"/>
+                                                        <GradientStop Color="#3A031222" Offset=".46"/>
+                                                        <GradientStop Color="#09031222" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Path.Fill>
+                                            </Path>
+                                            <Path Data="M10,19 L20,6 15,17 Z M15,17 L20,13 25,17 20,14 Z M20,34 L21,28 25,23 Z" Fill="#80FFFFFF"/>
+                                            <Path Data="M15,12 L15.7,15.3 19,16 15.7,16.7 15,20 14.3,16.7 11,16 14.3,15.3 Z" Fill="#F5FFFFFF"/>
+                                            <Path Data="M25,21 L25.5,22.5 27,23 25.5,23.5 25,25 24.5,23.5 23,23 24.5,22.5 Z" Fill="#B8FFFFFF"/>
+                                        </Grid>
+                                        <Canvas x:Name="SpinningGem" Width="24" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True" Visibility="Collapsed">
+                                            <Image x:Name="GemAtlas" Width="240" Height="180" Stretch="Fill">
+                                                <Image.RenderTransform><TranslateTransform/></Image.RenderTransform>
+                                            </Image>
+                                        </Canvas>
+                                    </Grid>
+                                    <Grid VerticalAlignment="Center" MinWidth="110">
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <Grid>
+                                            <TextBlock Text="S E R V I D O R" FontWeight="Bold" FontSize="10" Foreground="{StaticResource GoldLetter}"/>
+                                            <Border Height="1" Background="#95DFB750" Margin="76,0,4,0"/>
+                                            <Path HorizontalAlignment="Right" VerticalAlignment="Center" Data="M0,3 L3,0 6,3 3,6 Z" Fill="#DFB750"/>
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Grid.Row="1" Margin="0,1,0,0">
+                                            <TextBlock x:Name="ServerLabel" Text="Consultando…" FontSize="15" FontWeight="SemiBold" Foreground="{Binding Fill, ElementName=ServerDot}"/>
+                                            <StackPanel x:Name="PlayerMetric" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <Grid Width="14" Height="14" VerticalAlignment="Center">
+                                                    <Path Data="M7,.5 A3,3 0 1 1 6.99,.5 Z M1,13 C1,6 13,6 13,13 Q7,14 1,13 Z" Fill="{StaticResource GoldLetter}"/>
+                                                    <Path Data="M4.8,3.8 Q4.6,1.2 7.3,1.3 Q5.7,2 4.8,3.8 Z M2,12 Q3,8.3 6.8,8.6 Q3.8,9.6 2,12 Z" Fill="#CCFFF6D3"/>
+                                                    <Path Data="M4.5,5 Q8,6.8 9.8,2.5 Q10,7.4 4.5,5 Z M2,13 Q10.6,13 10.6,9.5 Q13,11 13,13 Q7,14 2,13 Z" Fill="#82653304"/>
+                                                </Grid>
+                                                <TextBlock x:Name="ServerPlayers" FontSize="12" Margin="5,0,0,0" Foreground="#FFF5E2"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </Border>
                         <local:NewsCarousel x:Name="News" Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Bottom"/>
                     </Grid>
                 </Grid>
                 <Grid x:Name="InstallationView" Visibility="Collapsed" Margin="38,24">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid Margin="0,0,0,20">
-                        <TextBlock Text="Elige tu edición" FontFamily="{StaticResource DisplayFont}" FontSize="30"/>
-                        <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold">
-                            <Hyperlink x:Name="ManageInstallations" Click="ManageInstallations_Click" Foreground="{StaticResource GoldBright}" AutomationProperties.Name="Gestionar instalaciones">Gestionar instalaciones</Hyperlink><Run Text="      "/>
-                            <Hyperlink x:Name="MoreInstallationOptions" Click="MoreInstallationOptions_Click" Foreground="{StaticResource Muted}" AutomationProperties.Name="Más opciones de instalación">Más opciones</Hyperlink>
-                        </TextBlock>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="EditionHeading" Text="Elige tu edición" FontFamily="{StaticResource DisplayFont}" FontSize="30" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel.Resources>
+                                <Style TargetType="Button" BasedOn="{StaticResource DialogQuietButton}">
+                                    <Setter Property="Padding" Value="13,6"/>
+                                    <Setter Property="Height" Value="37"/>
+                                    <Setter Property="BorderBrush" Value="#48505C"/>
+                                </Style>
+                            </StackPanel.Resources>
+                            <Button x:Name="ManageInstallations" Click="ManageInstallations_Click" AutomationProperties.Name="Gestionar instalaciones"
+                                    ToolTip="Consultar versiones, abrir carpetas y desinstalar ediciones">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{x:Static local:IconGlyphs.Folder}" Width="17" Height="17" Stretch="Uniform" Fill="{StaticResource GoldBright}" Margin="0,0,9,0"/>
+                                    <TextBlock Text="Mis instalaciones" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="MoreInstallationOptions" Click="MoreInstallationOptions_Click" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Acceso con Discord" ToolTip="Vincular o consultar tu cuenta de Discord">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{x:Static local:IconGlyphs.Discord}" Width="18" Height="16" Stretch="Uniform" Fill="#BEC5FF" Margin="0,0,9,0"/>
+                                    <TextBlock Text="Acceso con Discord" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Grid>
                     <Grid x:Name="InstallationContent" Grid.Row="1">
                         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -236,7 +356,7 @@
                             <RadioButton x:Name="DestinyButton" GroupName="Edition" Style="{StaticResource EditionOption}" Tag="Destiny" Click="Edition_Click" AutomationProperties.Name="Destiny, experiencia completa">
                                 <RadioButton.Background><ImageBrush Stretch="UniformToFill" AlignmentY="Top"><ImageBrush.ImageSource><BitmapImage UriSource="Assets/Modpacks/destiny-v1.jpg" DecodePixelWidth="600"/></ImageBrush.ImageSource></ImageBrush></RadioButton.Background>
                                 <StackPanel VerticalAlignment="Bottom">
-                                    <TextBlock x:Name="DestinyCategory" Text="EDICIÓN COMPLETA" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource GoldBright}" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="DestinyCategory" Text="EDICIÓN COMPLETA" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource GoldLetter}" Margin="0,0,0,6"/>
                                     <TextBlock x:Name="DestinyTitle" Text="Destiny" FontFamily="{StaticResource DisplayFont}" FontSize="26" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="DestinyState" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
@@ -244,7 +364,7 @@
                             <RadioButton x:Name="LiteButton" Grid.Column="2" GroupName="Edition" Style="{StaticResource EditionOption}" Tag="DestinyLite" Click="Edition_Click" AutomationProperties.Name="Destiny Lite, alternativa ligera">
                                 <RadioButton.Background><ImageBrush Stretch="UniformToFill" AlignmentY="Top"><ImageBrush.ImageSource><BitmapImage UriSource="Assets/Modpacks/lite-v1.jpg" DecodePixelWidth="600"/></ImageBrush.ImageSource></ImageBrush></RadioButton.Background>
                                 <StackPanel VerticalAlignment="Bottom">
-                                    <TextBlock x:Name="LiteCategory" Text="EDICIÓN LIGERA" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource GoldBright}" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="LiteCategory" Text="EDICIÓN LIGERA" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource GoldLetter}" Margin="0,0,0,6"/>
                                     <TextBlock x:Name="LiteTitle" Text="Destiny Lite" FontFamily="{StaticResource DisplayFont}" FontSize="26" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="LiteState" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
@@ -252,11 +372,16 @@
                             <RadioButton x:Name="StaffButton" Grid.Column="4" GroupName="Edition" Style="{StaticResource EditionOption}" Tag="DestinyStaff" Click="Edition_Click" Visibility="Collapsed" AutomationProperties.Name="Destiny Staff">
                                 <RadioButton.Background><ImageBrush Stretch="UniformToFill" AlignmentY="Top"><ImageBrush.ImageSource><BitmapImage UriSource="Assets/Modpacks/staff-v1.jpg" DecodePixelWidth="600"/></ImageBrush.ImageSource></ImageBrush></RadioButton.Background>
                                 <StackPanel VerticalAlignment="Bottom">
-                                    <TextBlock x:Name="StaffCategory" Text="EQUIPO DE DESTINY" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource GoldBright}" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="StaffCategory" Text="EQUIPO DE DESTINY" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource GoldLetter}" Margin="0,0,0,6"/>
                                     <TextBlock x:Name="StaffTitle" Text="Destiny Staff" FontFamily="{StaticResource DisplayFont}" FontSize="26" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock x:Name="StaffState" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                             </RadioButton>
+                            <Border x:Name="StaffLock" Grid.Column="4" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="17"
+                                    Width="28" Height="28" CornerRadius="7" Background="#EA10131A" BorderBrush="#B0C6B68E"
+                                    BorderThickness="1" Visibility="Collapsed" IsHitTestVisible="False">
+                                <Path Data="{StaticResource StaffLockIcon}" Width="13" Height="16" Stretch="Uniform" Fill="{StaticResource GoldBright}"/>
+                            </Border>
                         </Grid>
                         <Border x:Name="InstallationDetails" Grid.Row="1" HorizontalAlignment="Stretch" Background="#DE171B23" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="7" Padding="14,12" Margin="0,14,0,0">
                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -304,7 +429,7 @@
                                 <TextBlock x:Name="StatusDetail" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                             </StackPanel>
                             <TextBlock x:Name="StagePercent" Grid.Column="2" VerticalAlignment="Center" FontSize="20"
-                                       Foreground="{StaticResource GoldBright}" FontWeight="SemiBold" Margin="10,0"
+                                       Foreground="{StaticResource GoldLetter}" FontWeight="SemiBold" Margin="10,0"
                                        Text="{Binding Value, ElementName=Progress, StringFormat={}{0:0 %}}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -322,7 +447,10 @@
                                 </TextBlock.Style>
                             </TextBlock>
                             <Button x:Name="RetryCheckButton" Grid.Column="3" Content="Comprobar" Click="RetryCheck_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
-                            <Button x:Name="CancelDownloadButton" Grid.Column="3" Content="Cancelar" Click="CancelDownload_Click" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="PauseDownloadButton" Content="Pausar" Click="PauseDownload_Click" Style="{StaticResource QuietButton}" Margin="0,0,6,0" Visibility="Collapsed"/>
+                                <Button x:Name="CancelDownloadButton" Content="Cancelar" Click="CancelDownload_Click" Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
+                            </StackPanel>
                         </Grid>
                         <Grid x:Name="LaunchSteps" Grid.Row="1" Margin="17,0,17,11" Visibility="Collapsed">
                             <Border Width="1" HorizontalAlignment="Left" Margin="23.5,13.5,0,13.5"
@@ -346,32 +474,32 @@
                                             </Grid.ColumnDefinitions>
                                             <Grid x:Name="ActiveStepBackground" Grid.ColumnSpan="3" Margin="0,2"
                                                   Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
-                                                <Border CornerRadius="4" BorderThickness="1" BorderBrush="#8A97703C">
+                                                <Border CornerRadius="4" BorderThickness="1" BorderBrush="#8A906E28">
                                                     <Border.Background>
                                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                            <GradientStop Color="#46CA9A49" Offset="0"/>
-                                                            <GradientStop Color="#2CBA8B3B" Offset=".12"/>
-                                                            <GradientStop Color="#22BA8B3B" Offset="1"/>
+                                                            <GradientStop Color="#46CFAB43" Offset="0"/>
+                                                            <GradientStop Color="#2CB68E32" Offset=".12"/>
+                                                            <GradientStop Color="#22B68E32" Offset="1"/>
                                                         </LinearGradientBrush>
                                                     </Border.Background>
                                                 </Border>
                                                 <Border Width="30" HorizontalAlignment="Left" CornerRadius="4,0,0,4">
                                                     <Border.Background>
                                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                                            <GradientStop Color="#54F1B95C" Offset="0"/>
-                                                            <GradientStop Color="#00F1B95C" Offset="1"/>
+                                                            <GradientStop Color="#54DFB750" Offset="0"/>
+                                                            <GradientStop Color="#00DFB750" Offset="1"/>
                                                         </LinearGradientBrush>
                                                     </Border.Background>
                                                 </Border>
-                                                <Border Width="3" HorizontalAlignment="Left" Background="#F4C478" CornerRadius="2,0,0,2"/>
+                                                <Border Width="3" HorizontalAlignment="Left" Background="#F3D176" CornerRadius="2,0,0,2"/>
                                             </Grid>
                                             <Canvas Width="30" Height="27" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                     UseLayoutRounding="False" SnapsToDevicePixels="False" IsHitTestVisible="False">
                                                 <Ellipse Width="30" Height="27" Visibility="{Binding Active, Converter={StaticResource ShowActiveDownloadStep}}">
                                                     <Ellipse.Fill>
                                                         <RadialGradientBrush>
-                                                            <GradientStop Color="#88EDB354" Offset=".47"/>
-                                                            <GradientStop Color="#00EDB354" Offset="1"/>
+                                                            <GradientStop Color="#88DFB750" Offset=".47"/>
+                                                            <GradientStop Color="#00DFB750" Offset="1"/>
                                                         </RadialGradientBrush>
                                                     </Ellipse.Fill>
                                                 </Ellipse>

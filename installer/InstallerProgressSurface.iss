@@ -66,8 +66,8 @@ begin
   UiBackFrame.Canvas.Brush.Style := bsClear;
   if UiStatusHeading then begin
     UiBackFrame.Canvas.Font.Name := 'Georgia';
-    UiBackFrame.Canvas.Font.Height := -ScaleY(32);
-    UiBackFrame.Canvas.Font.Color := $8BC5E2;
+    UiBackFrame.Canvas.Font.Height := -ScaleY(21);
+    UiBackFrame.Canvas.Font.Color := $76D1F3;
   end else begin
     UiBackFrame.Canvas.Font.Name := 'Segoe UI';
     UiBackFrame.Canvas.Font.Height := -ScaleY(16);
@@ -103,10 +103,9 @@ procedure UiLayoutSurface;
 begin
   if UiSurface = nil then exit;
   if UiFinished then
-    UiSurface.SetBounds(ScaleX(36), ScaleY(274), WizardForm.ClientWidth - ScaleX(72), ScaleY(54))
+    UiSurface.SetBounds(ScaleX(20), ScaleY(275), ScaleX(370), ScaleY(54))
   else
-    UiSurface.SetBounds(ScaleX(36), WizardForm.ClientHeight - ScaleY(123),
-      WizardForm.ClientWidth - ScaleX(72), ScaleY(60));
+    UiSurface.SetBounds(ScaleX(64), ScaleY(295), ScaleX(282), ScaleY(60));
   UiRenderSurface;
 end;
 

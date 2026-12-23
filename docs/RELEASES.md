@@ -23,10 +23,45 @@ principal para partidas sin acceso al manifiesto.
 
 ## Release oficial
 
-La primera versión de producción es **1.0.0**. La release 1.2.0 anterior era de
-pruebas y se conserva como pre-release; no debe ser Latest. Las compilaciones
-locales 1.3.x también eran experimentales. La siguiente actualización de producción
-será 1.0.1 o superior. El versionado anual del modpack es independiente.
+La 2.0.0 se prepara como versión estable. El número del modpack es independiente.
+
+### Canales de actualización del launcher
+
+En Ajustes → Juego, «Recibir versiones beta del launcher» está desactivado por defecto. La preferencia `BetaUpdates` se guarda en launcher.json y se aplica al reiniciar. Las instalaciones existentes sin este campo siguen en el canal estable. Las portables de prueba no instalan actualizaciones.
+
+- Estable consulta `/releases/latest` y solo acepta etiquetas públicas `vX.Y.Z` fuera de prelanzamiento.
+- Beta consulta las 20 publicaciones más recientes y compara estables y prelanzamientos públicos `vX.Y.Z-beta.N`. El índice empieza en 1 y se compara como número. Se ignoran borradores, otras etiquetas y combinaciones incoherentes de etiqueta y estado.
+- La versión estable tiene prioridad frente a cualquier beta del mismo número. Desactivar el canal no degrada la instalación. Se deja de ofrecer software de prueba y se espera una estable posterior a la versión instalada.
+- Ambas rutas verifican el manifiesto firmado, la versión exacta, la arquitectura, el origen del instalador y su integridad.
+
+Para preparar una beta futura en Prepare launcher release, indica por ejemplo `2.1.0-beta.1` y activa `prerelease`. Para la estable indica `2.1.0` y desactiva `prerelease`. El flujo prepara un borrador. Publica cada compilación con su propia etiqueta y su propio manifiesto firmado. La versión interna de Debian usa `2.1.0~beta.1` para que APT acepte la transición a `2.1.0`. Los archivos, la interfaz, la etiqueta y el manifiesto siguen usando el guion.
+
+### Firma local de las actualizaciones
+
+La 1.3.0 se firmó localmente. Para repetir el proceso con PowerShell 7, guarda
+solo la ruta absoluta del PEM privado en `.launcher-signing-path`, en la raíz
+del proyecto. Git ignora ese archivo. También puedes indicar `-SigningKeyPath`
+explícitamente, como hace el flujo de GitHub Actions. Mantén el PEM fuera del
+repositorio y de las carpetas de publicación.
+
+Comprueba la clave antes de generar los paquetes desde una copia de confianza
+del proyecto. Esta prueba firma un reto aleatorio en memoria y no genera archivos.
+
+    ./tools/New-LauncherReleaseManifest.ps1 -CheckKeyOnly
+
+Una vez compilados los instaladores definitivos, ejecuta desde la raíz del proyecto
+con la distribución de carpetas del workflow y las notas en `$notas`.
+
+    $version = '2.0.0'
+    $out = 'artifacts/release/installers'
+    $linux = @("artifacts/release/linux/destiny-launcher_${version}_amd64.deb", "artifacts/release/linux/destiny-launcher_${version}_arm64.deb")
+    ./tools/New-LauncherReleaseManifest.ps1 -Version $version -SetupPath "$out/DestinyLauncherSetup.exe" -LinuxPackagePaths $linux -OutputPath $out -Changelog $notas
+
+Comprueba que se han generado tres pares de archivos JSON y SIG. Si cambia
+algún instalador, vuelve a generar sus metadatos antes de publicar. La firma
+local no requiere configurar secretos en GitHub y no publica la versión.
+
+### Preparación de una estable
 
 1. Aumentar versión X.Y.Z y compilar con `tools/Publish-Launcher.ps1`.
 2. Crear instalador offline con `tools/Build-Installer.ps1 -Offline -OutputPath ...`.
@@ -35,10 +70,11 @@ será 1.0.1 o superior. El versionado anual del modpack es independiente.
 4. Publicar una release **estable**, etiqueta `vX.Y.Z`, con `DestinyLauncherSetup.exe`,
    `launcher-update.json` y `launcher-update.sig`. Si se distribuye el web setup,
    añadir también `DestinyLauncher-win-x64.zip` y `DestinyLauncherWebSetup.exe`.
-5. El launcher instalado consulta `/releases/latest`, autentica el manifiesto,
+5. El launcher instalado en el canal estable consulta `/releases/latest`, autentica el manifiesto,
    descarga y verifica el instalador y, con la aceptación del jugador, se cierra,
    actualiza en su directorio y vuelve a abrirse. La actualización se muestra en su
-   propia ventana con el launcher oculto; Cancelar o X cierran la aplicación y, si hay
+   propia ventana. En una beta, «Ahora no» permite volver al launcher. En una actualización
+   estable de Windows, Cancelar o X cierran la aplicación y, si hay
    una descarga activa, esperan su cancelación y limpieza. Los portables y las instalaciones experimentales no reciben
    actualizaciones automáticas. No se publican contraseñas ni claves en las releases.
 

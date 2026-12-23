@@ -33,6 +33,8 @@ AppPublisherURL=https://github.com/Destiny-Dynasty/Destiny-Launcher
 AppSupportURL=https://github.com/Destiny-Dynasty/Destiny-Launcher/issues
 AppUpdatesURL=https://github.com/Destiny-Dynasty/Destiny-Launcher/releases
 VersionInfoProductName=Destiny Launcher
+VersionInfoVersion={#NumericVersion}.0
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoCompany=Destiny Dynasty
 #ifdef InstallerUiAudit
 DefaultDirName={#UiAuditRoot}\program
@@ -85,6 +87,8 @@ Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; Fl
 Source: "{#BackgroundImage}"; DestName: "setup-background.png"; Flags: dontcopy
 Source: "{#LogoImage}"; DestName: "setup-logo.png"; Flags: dontcopy
 Source: "{#ArtworkDir}\setup-close.png"; Flags: dontcopy
+Source: "{#ArtworkDir}\setup-close-hot.png"; Flags: dontcopy
+Source: "{#ArtworkDir}\setup-minimize-hot.png"; Flags: dontcopy
 Source: "{#ArtworkDir}\setup-minimize.png"; Flags: dontcopy
 #ifdef Offline
 Source: "{#PayloadDir}\DestinyLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -186,6 +190,7 @@ procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
+  UiDetachWindowButtons;
   UiDestroySurface;
   // An unsuccessful upgrade must give the player the previous launcher back.
   // Successful installs restart through [Run], so this path never duplicates it.

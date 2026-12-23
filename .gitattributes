@@ -1,0 +1,4 @@
+tools/*.sh text eol=lf
+DestinyLauncher.Linux/packaging/*.sh text eol=lf
+DestinyLauncher.Linux/packaging/install-update text eol=lf
+DestinyLauncher.Linux/packaging/*.desktop text eol=lf

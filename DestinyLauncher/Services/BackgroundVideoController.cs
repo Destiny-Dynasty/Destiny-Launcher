@@ -3,13 +3,21 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace DestinyLauncher.Services;
 
-/// <summary>One native media decoder; no frame timers, image sequences or web runtime.</summary>
+/// <summary>One native media decoder with a bounded startup check.</summary>
 internal sealed class BackgroundVideoController : IDisposable
 {
     private readonly MediaElement _video;
+    private readonly Image _poster;
+    private readonly DispatcherTimer _startup = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private int _attempts;
+    private bool _ready, _retried;
     private readonly Window _window;
     private readonly LauncherPaths _paths;
     private readonly Func<bool> _allowed;
@@ -28,9 +36,11 @@ internal sealed class BackgroundVideoController : IDisposable
     // user. Normal launcher sessions always use the window's native IsActive.
     internal Func<bool> HasPlaybackFocus { get; set; }
 
-    internal BackgroundVideoController(MediaElement video, Window window, LauncherPaths paths,
+    internal BackgroundVideoController(MediaElement video, Image poster, Window window, LauncherPaths paths,
         Func<bool> allowed, Action<Exception> reportError, bool enabled)
     {
+        _poster = poster;
+        _startup.Tick += CheckFirstFrame;
         _video = video; _window = window; _paths = paths;
         _allowed = allowed; _reportError = reportError; _enabled = enabled;
         HasPlaybackFocus = () => HasPlaybackFocusIn(_window, window => window.IsActive);
@@ -63,12 +73,17 @@ internal sealed class BackgroundVideoController : IDisposable
             var preserveFrame = _enabled && !_failed && _allowed() && SystemParameters.ClientAreaAnimation
                 && (_window.WindowState == WindowState.Minimized || _window.IsVisible);
             if (!preserveFrame) ClosePlayer();
-            else if (IsOpen && IsPlaying) { _video.Pause(); IsPlaying = false; }
+            else if (IsOpen && IsPlaying) { _startup.Stop(); _video.Pause(); IsPlaying = false; }
             return;
         }
         if (IsOpen)
         {
-            if (!IsPlaying) { _video.Play(); IsPlaying = true; }
+            if (!IsPlaying)
+            {
+                _video.Play();
+                IsPlaying = true;
+                if (!_ready) _startup.Start();
+            }
             return;
         }
         if (_opening) return;
@@ -82,6 +97,7 @@ internal sealed class BackgroundVideoController : IDisposable
             IsOpen = true;
             _video.Source = new Uri(path);
             _video.Play(); IsPlaying = true;
+            _startup.Start();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
@@ -121,6 +137,54 @@ internal sealed class BackgroundVideoController : IDisposable
         Update();
     }
 
+    // MediaOpened only signals metadata. Keep the still in front until the
+    // decoder produces a moving, non-black frame of this daylight scene.
+    private void CheckFirstFrame(object? sender, EventArgs e)
+    {
+        if (!CanPlay) { Update(); return; }
+        if (++_attempts > 100)
+        {
+            if (!_retried)
+            {
+                _retried = true;
+                ClosePlayer();
+                Update();
+                return;
+            }
+            Fail(new TimeoutException("Background video did not produce a visible frame."));
+            return;
+        }
+        if (_video.Opacity == 0 || _video.Position.TotalMilliseconds < 80) return;
+        try
+        {
+            if (!HasVisibleFrame()) return;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException)
+        {
+            Fail(ex);
+            return;
+        }
+        _startup.Stop();
+        _ready = true;
+        _retried = false;
+        _poster.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180)));
+    }
+
+    private bool HasVisibleFrame()
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            dc.DrawRectangle(new VisualBrush(_video) { AutoLayoutContent = false }, null, new Rect(0, 0, 16, 9));
+        var sample = new RenderTargetBitmap(16, 9, 96, 96, PixelFormats.Pbgra32);
+        sample.Render(visual);
+        var pixels = new byte[16 * 9 * 4];
+        sample.CopyPixels(pixels, 16 * 4, 0);
+        // The green channel is well above black across the lit sky.
+        for (int i = 1; i < pixels.Length; i += 4)
+            if (pixels[i] > 40) return true;
+        return false;
+    }
+
     private void MediaEnded(object? sender, RoutedEventArgs e)
     {
         if (!CanPlay) { Update(); return; }
@@ -142,6 +206,10 @@ internal sealed class BackgroundVideoController : IDisposable
     private void ClosePlayer()
     {
         if (!IsOpen) return;
+        _startup.Stop();
+        _attempts = 0;
+        _ready = false;
+        _poster.BeginAnimation(UIElement.OpacityProperty, null);
         IsOpen = false; IsPlaying = false;
         _video.Opacity = 0;
         _video.Close(); _video.Source = null;

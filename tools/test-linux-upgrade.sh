@@ -47,4 +47,10 @@ if sudo "$install" "$root/1.3.1.deb" "$old_hash" 1.3.1; then
     echo "Accepted a downgrade" >&2
     exit 1
 fi
+for candidate in '2.0.0~beta.2' '2.0.0~beta.10' '2.0.0'; do
+    build_fixture "$candidate"
+    digest=$(sha256sum "$root/$candidate.deb" | cut -d' ' -f1)
+    sudo "$install" "$root/$candidate.deb" "$digest" "$candidate"
+    test "$(cat /opt/destiny-launcher/version-fixture)" = "$candidate"
+done
 echo "PASS: in-place APT upgrade, hash verification, retry, downgrade rejection and retained player files."

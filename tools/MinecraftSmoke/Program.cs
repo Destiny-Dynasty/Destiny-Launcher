@@ -14,6 +14,46 @@ using System.IO.Compression;
 using DestinyLauncher.Services;
 using DestinyLauncher.Models;
 
+if (args.FirstOrDefault() == "--server-only")
+{
+    await ServerStatusAudit.CheckAsync();
+    var config = new LauncherConfig { PlayerName = "Fixture", AutoJoinServer = true };
+    var settings = new ServerSettings(1, "play.example.org", 25570, true, false);
+    var options = MinecraftService.CreateLaunchOptions(config, server: settings);
+    if (options.ServerIp != settings.Address || options.ServerPort != settings.Port ||
+        MinecraftService.CreateLaunchOptions(config, server: settings with { Maintenance = true }).ServerIp != null ||
+        MinecraftService.CreateLaunchOptions(config, server: settings with { AutoJoinEnabled = false }).ServerIp != null ||
+        MinecraftService.CreateLaunchOptions(config).ServerIp != null) throw new Exception("Server policy failed");
+    foreach (var host in new[] { "localhost", "127.0.0.1", "host.site --args", "https://host.site" })
+    {
+        try { ServerSettings.Parse(JsonSerializer.SerializeToUtf8Bytes(settings with { Address = host })); throw new Exception(host); }
+        catch (InvalidDataException) { }
+    }
+    if (!LauncherPresentation.NeedsInstall("", null) || LauncherPresentation.NeedsInstall("1", null) ||
+        !LauncherPresentation.NeedsInstall("1", new PackUpdateCheck(new PackManifest { Version = "2" }, [], [], [])))
+        throw new Exception("Install and play should be distinct");
+    var stages = new LaunchDownloadInfo(true);
+    stages.Update("Preparando Minecraft");
+    if (!stages.Steps[0].Active || stages.Steps[1].Active) throw new Exception("Runtime order");
+    stages.Update("Preparando modpack");
+    if (!stages.Steps[1].Active) throw new Exception("Modpack order");
+    stages.Update(LaunchDownloadInfo.MapSkipped);
+    if (stages.Steps[2].Status != "Omitido") throw new Exception("Map order");
+    var paths = new LauncherPaths(Path.GetFullPath(args[1]));
+    paths.Ensure();
+    var cache = Path.Combine(paths.Cache, "fixture.json");
+    await File.WriteAllBytesAsync(cache, JsonSerializer.SerializeToUtf8Bytes(settings));
+    if (await DestinyServer.ReadCacheAsync(cache, default) != settings) throw new Exception("Valid cache");
+    File.SetLastWriteTimeUtc(cache, DateTime.UtcNow.AddDays(-2));
+    if (await DestinyServer.ReadCacheAsync(cache, default) != null) throw new Exception("Expired cache");
+    Console.WriteLine("PASS: stages, install actions, auto-join, invalid addresses and cache");
+    var current = args.Length > 2 ? ServerSettings.Parse(await File.ReadAllBytesAsync(args[2])) : await DestinyServer.ReadAsync(paths, default);
+    if (current is null) throw new Exception("Configuration unavailable");
+    Console.WriteLine(current);
+    Console.WriteLine(await DestinyServer.QueryAsync(current, default));
+    return 0;
+}
+
 if (args.FirstOrDefault() == "--microsoft-only")
 {
     await MicrosoftAudit.Run(Path.GetFullPath(args[1]));
@@ -43,6 +83,7 @@ void Assert(bool condition, string message)
 }
 
 var defaults = new LauncherConfig { PlayerName = "Fixture", RamGb = 1 };
+await ServerStatusAudit.CheckAsync();
 var launchOptions = MinecraftService.CreateLaunchOptions(defaults);
 Assert(launchOptions.ExtraJvmArguments.SelectMany(a => a.Values).SequenceEqual(new[] { "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=200" }),
     "Launcher G1 defaults replace the library's experimental tuning flags");
@@ -51,8 +92,9 @@ Assert(launchOptions.ScreenWidth == 1280 && launchOptions.ScreenHeight == 720 &&
 var fullOptions = MinecraftService.CreateLaunchOptions(new LauncherConfig { PlayerName = "Fixture", WindowMode = GameWindowMode.Fullscreen, GameWidth = 1920, GameHeight = 1080 });
 Assert(fullOptions.FullScreen && fullOptions.ScreenWidth == 1920 && fullOptions.ScreenHeight == 1080, "Fullscreen mode reaches the supported CmlLib launch options");
 Assert(string.IsNullOrEmpty(launchOptions.ServerIp), "Automatic server entry stays disabled by default");
-var autoJoinLaunch = MinecraftService.CreateLaunchOptions(new LauncherConfig { PlayerName = "Fixture", AutoJoinServer = true });
-Assert(autoJoinLaunch.ServerIp == "destinydynasty.tatnikhost.net", "Explicit automatic entry includes the configured server in launch options");
+var targetServer = new ServerSettings(1, "play.example.org", 25565, true, false);
+var autoJoinLaunch = MinecraftService.CreateLaunchOptions(new LauncherConfig { PlayerName = "Fixture", AutoJoinServer = true }, server: targetServer);
+Assert(autoJoinLaunch.ServerIp == "play.example.org", "Explicit automatic entry includes the configured server in launch options");
 var profileMods = Path.Combine(root, "Portable Game", "Profiles", "Lite Mods");
 var profileArguments = MinecraftService.CreateExtraJvmArguments("-Dcustom.flag=works", profileMods);
 Assert(profileArguments.SequenceEqual(["-Dfabric.modsFolder=" + Path.GetFullPath(profileMods), "-Dcustom.flag=works"]),
@@ -238,7 +280,8 @@ var requests = new List<string>();
 var profileJson = """
 {"id":"fabric-loader-0.19.5-1.20.1","inheritsFrom":"1.20.1","type":"release","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient","libraries":[{"name":"net.fabricmc:fabric-loader:0.19.5","url":"https://maven.fabricmc.net/"}]}
 """;
-using var http = new HttpClient(new ProfileHandler(requests, profileJson));
+var transferControl = new LaunchControl(_ => {});
+using var http = new HttpClient(new LaunchControl.TransferHandler(transferControl, CancellationToken.None, new ProfileHandler(requests, profileJson)));
 var installer = new FabricInstaller(http, "https://fabric.invalid");
 var path = new MinecraftPath(Path.Combine(root, "instance"));
 var profile = await MinecraftService.InstallFabricAsync(installer, path, "1.20.1", "0.19.5", CancellationToken.None);
@@ -259,7 +302,7 @@ MinecraftLauncher LibraryTestLauncher(MinecraftPath isolatedPath, HttpClient cli
 {
     var parameters = MinecraftLauncherParameters.CreateDefault(isolatedPath, client);
     parameters.VersionLoader = new LocalJsonVersionLoader(isolatedPath);
-    parameters.GameInstaller = new BasicGameInstaller(client);
+    parameters.GameInstaller = new StagedGameInstaller(parameters.GameInstaller!, transferControl);
     parameters.FileExtractors = new FileExtractorCollection();
     parameters.FileExtractors.Add(new LibraryFileExtractor(JsonVersionParserOptions.ClientSide, parameters.RulesEvaluator!));
     return new MinecraftLauncher(parameters);
@@ -300,12 +343,12 @@ if (File.Exists(java))
 {
     defaults.AutoJoinServer = true;
     defaults.JavaArguments = LauncherConfig.DefaultJavaArguments + " " + quotedFlags + " -Xms16m -XshowSettings:properties -version";
-    var javaOptions = MinecraftService.CreateLaunchOptions(defaults, null, profileMods);
+    var javaOptions = MinecraftService.CreateLaunchOptions(defaults, null, profileMods, targetServer);
     javaOptions.JavaPath = java;
     using (var versionProcess = await LibraryTestLauncher(path, http).BuildProcessAsync(profile, javaOptions))
     {
             await File.WriteAllTextAsync(Path.Combine(root, "java-flags-command.txt"), versionProcess.StartInfo.FileName + " " + versionProcess.StartInfo.Arguments);
-        Assert(versionProcess.StartInfo.Arguments.Contains("destinydynasty.tatnikhost.net"), "Enabled automatic entry reaches the actual game command line");
+        Assert(versionProcess.StartInfo.Arguments.Contains("play.example.org"), "Enabled automatic entry reaches the actual game command line");
         Assert(versionProcess.StartInfo.Arguments.Contains("--width 1280") && versionProcess.StartInfo.Arguments.Contains("--height 720"),
             "Configured resolution reaches the actual Minecraft command line");
         JavaArguments.CorrectWindowsQuoting(versionProcess.StartInfo, javaOptions.ExtraJvmArguments.SelectMany(a => a.Values));
@@ -324,7 +367,7 @@ if (File.Exists(java))
     defaults.AutoJoinServer = false;
     var menuOptions = MinecraftService.CreateLaunchOptions(defaults); menuOptions.JavaPath = java;
     using (var menuProcess = await LibraryTestLauncher(path, http).BuildProcessAsync(profile, menuOptions))
-        Assert(!menuProcess.StartInfo.Arguments.Contains("destinydynasty.tatnikhost.net") && !menuProcess.StartInfo.Arguments.Contains("--server"),
+        Assert(!menuProcess.StartInfo.Arguments.Contains("play.example.org") && !menuProcess.StartInfo.Arguments.Contains("--server"),
             "Disabled automatic entry removes server connection arguments from the actual game command line");
     var missingLoader = new Process { StartInfo = new ProcessStartInfo(java) { WorkingDirectory = root } };
     missingLoader.StartInfo.ArgumentList.Add("-cp");

@@ -27,6 +27,13 @@ internal static partial class Program
     {
         // A real, isolated child process exercises OS exit notifications without installing
         // Minecraft, starting Java, or reading any of the player's files.
+        if (args.Length == 2 && args[0] == "--startup-tree")
+        {
+            using var child = StartGameFixture(20000, 0);
+            File.WriteAllText(args[1], child.Id.ToString());
+            Thread.Sleep(20000);
+            return 0;
+        }
         if (args.Length == 3 && args[0] == "--game-process")
         {
             Thread.Sleep(int.Parse(args[1]));
@@ -49,10 +56,12 @@ internal static partial class Program
                 else if (args.Contains("--resources-only")) await AuditClosedWindows();
                 else if (args.Contains("--parity-reference")) await AuditParityReference();
                 else if (args.Contains("--accounts-only")) await AuditAccountFlow();
+                else if (args.Contains("--profile-only")) await AuditProfileEditor();
                 else if (args.Contains("--microsoft-ui-only")) await AuditMicrosoftProfile();
                 else if (args.Contains("--microsoft-webview-only")) await AuditMicrosoftWebView();
                 else if (args.Contains("--discord-only")) await AuditDiscord();
                 else if (args.Contains("--update-only")) await AuditUpdateWindow();
+                else if (args.Contains("--live-anonymous-install")) await AuditAnonymousInstall();
                 else if (args.Contains("--uninstall-only")) await AuditUninstall();
                 else if (args.Contains("--progress-only")) await AuditDownloadProgress();
                 else if (args.Contains("--intro-only")) await AuditIntro();
@@ -79,6 +88,10 @@ internal static partial class Program
         var playbackFocus = true;
         controller.HasPlaybackFocus = () => playbackFocus;
         var video = Get<MediaElement>(window, "HeroVideo");
+        var poster = Get<Image>(window, "HeroPoster");
+        Assert(poster.Opacity == 1 && Panel.GetZIndex(poster) >= Panel.GetZIndex(video)
+            && ((Panel)poster.Parent).Children.IndexOf(poster) > ((Panel)video.Parent).Children.IndexOf(video),
+            "The poster covers the decoder before playback");
         Assert(!controller.IsOpen && video.Source is null, "Ordinary preview does not open a video decoder");
         Assert(video.IsMuted && video.Volume == 0, "Background video is silent");
         async Task Until(Func<bool> ready, string name, int seconds = 12)
@@ -110,6 +123,7 @@ internal static partial class Program
         controller.Enabled = true;
         await Until(() => video.NaturalVideoWidth == 1920 && video.Position.TotalSeconds > .3 && video.Opacity == 1,
             "Actual H.264 video decodes at 1920x1080 and advances");
+        await Until(() => poster.Opacity == 0, "A decoded frame replaces the poster");
         Assert(video.NaturalVideoHeight == 1080 && video.NaturalDuration.HasTimeSpan
             && Math.Abs(video.NaturalDuration.TimeSpan.TotalSeconds - 12) < .1, "Embedded clip has the expected dimensions and real duration");
         var cache = Directory.GetFiles(Path.Combine(window.DataPaths.Cache, "background"), "*.mp4").Single();
@@ -166,7 +180,7 @@ internal static partial class Program
         nested.Close(); modal.Close();
         controller.HasPlaybackFocus = () => playbackFocus;
         window.SetAuditProgress("Preparando Minecraft", .1); await Idle();
-        Assert(!controller.IsOpen, "Game preparation releases background video resources");
+        Assert(!controller.IsOpen && poster.Opacity == 1, "Game preparation releases background video resources");
         window.EndAuditProgress();
         await Until(() => controller.IsPlaying && video.Opacity == 1, "End of operation restores background playback");
         window.Hide(); await Task.Delay(150);
@@ -177,7 +191,7 @@ internal static partial class Program
         video.Source = new Uri(Path.Combine(_output, "missing-video.mp4")); video.Play();
         var errorClock = Stopwatch.StartNew();
         while (controller.LastError is null && errorClock.Elapsed.TotalSeconds < 8) await Task.Delay(50);
-        Assert(controller.LastError is not null && video.Opacity == 0 && !controller.IsOpen,
+        Assert(controller.LastError is not null && video.Opacity == 0 && poster.Opacity == 1 && !controller.IsOpen,
             "Decoder failure leaves the poster visible and closes playback without a dialog");
         File.WriteAllText(Path.Combine(_output, "video-metrics.json"), JsonSerializer.Serialize(new
         { cpuOneCorePercent, completedLoops = controller.CompletedLoops, cacheBytes = new FileInfo(cache).Length,
@@ -195,8 +209,8 @@ internal static partial class Program
     private static async Task AuditIntro()
     {
         var frames = await IntroWindow.LoadFramesAsync();
-        Assert(frames.Length == 183 && IntroWindow.FramesPerSecond == 60 && frames.All(f => f.IsFrozen && f.PixelWidth == 512 && f.PixelHeight == 512),
-            "All 183 embedded alpha frames decode and can cross threads");
+        Assert(frames.Length == 156 && IntroWindow.FramesPerSecond == 60 && frames.All(f => f.IsFrozen && f.PixelWidth == 512 && f.PixelHeight == 512),
+            "All 156 embedded alpha frames decode and can cross threads");
         var pixels = new byte[512 * 512 * 4];
         for (var index = 0; index < frames.Length; index++)
         {
@@ -216,19 +230,20 @@ internal static partial class Program
         Assert(intro.AllowsTransparency && intro.WindowStyle == WindowStyle.None && !intro.ShowInTaskbar,
             "Intro is a transparent borderless window without a taskbar entry");
         var clock = Stopwatch.StartNew();
-        Assert(await intro.PlayAsync().WaitAsync(TimeSpan.FromSeconds(8)), "Natural intro completion proceeds to launcher");
-        Assert(clock.Elapsed.TotalSeconds >= 3 && clock.Elapsed.TotalSeconds < 6 && !intro.IsPlaying,
+        Assert(await intro.PlayAsync(soundEnabled: false).WaitAsync(TimeSpan.FromSeconds(8)), "Natural intro completion proceeds to launcher");
+        Assert(clock.Elapsed.TotalSeconds >= 2.59 && clock.Elapsed.TotalSeconds < 6 && !intro.IsPlaying,
             "Playback follows source duration and detaches rendering on completion");
+        Assert(!intro.CueStarted, "Muted playback completes the animation without sound");
         intro.Close();
         Assert(intro.Content is null, "Closing the intro releases decoded image references");
         var skip = MakeIntro();
-        var skipTask = skip.PlayAsync();
+        var skipTask = skip.PlayAsync(soundEnabled: false);
         skip.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0,
             System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
         Assert(await skipTask && !skip.IsPlaying, "Click skips the intro and stops playback");
         skip.Close();
         var cancel = MakeIntro();
-        var cancelTask = cancel.PlayAsync();
+        var cancelTask = cancel.PlayAsync(soundEnabled: false);
         cancel.Close();
         Assert(!await cancelTask && !cancel.IsPlaying, "Closing the startup window cancels startup without a lingering renderer");
 
@@ -236,9 +251,49 @@ internal static partial class Program
         streamed.ShowActivated = false; streamed.WindowStartupLocation = WindowStartupLocation.Manual; streamed.Left = streamed.Top = -32000;
         clock.Restart();
         Assert(await streamed.PlayAsync().WaitAsync(TimeSpan.FromSeconds(8)), "Bounded background intro decoding completes naturally");
-        Assert(clock.Elapsed.TotalSeconds >= 3 && clock.Elapsed.TotalSeconds < 6 && !streamed.IsPlaying,
+        Assert(clock.Elapsed.TotalSeconds >= 2.59 && clock.Elapsed.TotalSeconds < 6 && !streamed.IsPlaying,
             "Streaming intro preserves duration and stops its rendering subscription");
+        Assert(streamed.CueStarted, "Destello starts by default");
+        var home = new MainWindow(previewMode: true, dataRoot: Path.Combine(_output, "intro-home"))
+        { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
+        home.PrepareForIntro();
+        var reveal = streamed.RevealAsync(home);
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            await Task.Delay(230);
+            Capture(streamed, "fundido");
+        }
+        await reveal.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert(home.IsVisible && (!SystemParameters.ClientAreaAnimation || Descendants<Image>(streamed).Single().Opacity == 0),
+            "Home replaces the transparent medallion after the fade");
+        Assert(IntroTiming.Reveal(0) == (0, 1, 1) && IntroTiming.Reveal(450).Window == 1 && IntroTiming.Reveal(450).Emblem == 0,
+            "The reveal has fully transparent and fully opaque endpoints");
         streamed.Close();
+        home.OpenSection(LauncherSection.Settings);
+        await Task.Delay(300);
+        var page = (SettingsPage)Get<ContentControl>(home, "SettingsPageHost").Content;
+        var toggle = Descendants<CheckBox>(page).Single(c =>
+            System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "IntroSoundToggle");
+        Assert(toggle.IsVisible && toggle.IsChecked == true && !page.HasChanges, "Startup sound is enabled in a fresh settings page");
+        Capture(home, "sonido-inicio");
+        toggle.IsChecked = false;
+        Assert(page.HasChanges, "Muting only the intro is a pending edit");
+        var store = new ConfigService(home.DataPaths);
+        File.WriteAllText(home.DataPaths.ConfigFile, "{}");
+        Assert(store.Load().IntroSoundEnabled, "Existing configs without a sound setting default to enabled");
+        page.SaveRequested = config => { store.Save(config); page.MarkSaved(); return Task.CompletedTask; };
+        Descendants<Button>(page).Single(b => Equals(b.Content, "Guardar ajustes"))
+            .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        await Idle();
+        var restored = new ConfigService(home.DataPaths).Load();
+        Assert(!restored.IntroSoundEnabled, "Startup mute survives saving and reopening the config");
+        var muted = MakeIntro();
+        var mutedPlayback = muted.PlayAsync(restored.IntroSoundEnabled);
+        await Task.Delay(200);
+        Assert(muted.IsPlaying && !muted.CueStarted, "Saved mute silences only the audio");
+        muted.Close();
+        await mutedPlayback;
+        home.Close();
         Assert(streamed.Content is null, "Streaming intro releases its frame buffer on close");
     }
 
@@ -271,9 +326,7 @@ internal static partial class Program
         await Idle();
         preview.SetAuditState("", playerName: "");
         var play = Get<Button>(preview, "PrimaryButton");
-        var ink = ((SolidColorBrush)play.Foreground).Color;
-        Assert(((LinearGradientBrush)play.Background).GradientStops.All(stop => Contrast(ink, stop.Color) >= 4.5),
-            "Primary button text has readable contrast across the actual gold gradient");
+        AuditGoldContrast(preview);
         var openedLinks = new List<Uri>();
         preview.OpenExternalLink = openedLinks.Add;
         foreach (var (name, address) in new[] { ("WebsiteLink", "https://destinydynasty.site/"), ("DiscordLink", "https://dsc.gg/destiny-dynasty-mc"), ("YouTubeLink", "https://www.youtube.com/@destiny_dynasty"), ("XLink", "https://x.com/DestinyDynasty_"), ("TatnikHostLink", "https://tatnikhost.net/l/crC7CrzY") })
@@ -520,9 +573,9 @@ internal static partial class Program
         if (safeRam == MemoryPolicy.System.DefaultGb) safeRam = Math.Max(1, safeRam - 1);
         ramInput.Text = (MemoryPolicy.System.MaximumGb + 1).ToString();
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(Descendants<TextBlock>(settings).Any(t => t.Text.Contains("80 %") && t.IsVisible), "Excess RAM displays the system-specific warning");
+        Assert(Descendants<TextBlock>(settings).Any(t => t.Text == MemoryPolicy.System.Warning && t.IsVisible), "Excess RAM displays the system-specific warning");
         var slider = Descendants<Slider>(settings).Single();
-        Assert(slider.Maximum == MemoryPolicy.System.MaximumGb, "Slider cannot exceed 80% of physical system RAM");
+        Assert(slider.Maximum == MemoryPolicy.System.MaximumGb, "Slider reaches physical system RAM");
         Capture(preview, "settings-memory-limit");
         ramInput.Text = safeRam.ToString();
         Assert(settings.HasChanges, "Unsaved edits are tracked");
@@ -590,20 +643,52 @@ internal static partial class Program
         await AuditGameLifetime();
     }
 
-    private static Task AuditDownloadProgress()
+    private static async Task AuditDownloadProgress()
     {
         var window = new MainWindow(previewMode: true, dataRoot: Path.Combine(_output, "isolated-data", Guid.NewGuid().ToString("N")));
         using var cancel = new CancellationTokenSource();
-        typeof(MainWindow).GetField("_packCancellation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(window, cancel);
-        window.SetAuditProgress("Descargando modpack · 10485760/20971520 bytes", .5);
+        window.ShowActivated = window.ShowInTaskbar = false;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = window.Top = -32000;
+        window.Show(); await Idle();
+        var control = window.BeginControl(cancel);
+        window.PreviewLaunchDownload();
+        window.SetAuditProgress("Descargando mapa · 10485760/20971520 bytes", .5);
         var bar = Get<ProgressBar>(window, "Progress");
         var button = Get<Button>(window, "CancelDownloadButton");
         Assert(!bar.IsIndeterminate && button.Visibility == Visibility.Visible, "Download shows determinate progress and a cancel button");
         Assert(Get<TextBlock>(window, "StatusText").Text.Contains("10 MB de 20 MB"), "Download status is formatted in MB");
+        var pause = Get<Button>(window, "PauseDownloadButton");
+        await Idle(); Capture(window, "downloading");
+        pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var gate = LaunchControl.CheckpointAsync(control, cancel.Token);
+        Assert(!gate.IsCompleted && pause.Content.ToString() == "Reanudar", "Pause blocks transfers");
+        await Idle(); Capture(window, "paused");
+        window.Width = 760; window.Height = 500; await Idle();
+        Assert(button.IsVisible && pause.IsVisible && button.TranslatePoint(new Point(button.ActualWidth, button.ActualHeight), window).X <= window.ActualWidth,
+            "Pause and cancel fit the compact footer");
+        Capture(window, "compact-paused");
+        window.Width = 1000; window.Height = 620; await Idle();
+        pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await gate.WaitAsync(TimeSpan.FromSeconds(2));
+        pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var blocked = LaunchControl.CheckpointAsync(control, cancel.Token);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert(cancel.IsCancellationRequested && !button.IsEnabled, "Cancel requests cancellation once");
-        window.EndAuditProgress(); window.Close();
-        return Task.CompletedTask;
+        Assert(cancel.IsCancellationRequested && !button.IsEnabled && blocked.IsCanceled, "Cancel wakes paused downloads");
+        _ = window.Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            await Task.Delay(490);
+            var dialog = window.OwnedWindows.Cast<Window>().Single(w => w.IsVisible);
+            Capture(dialog, "cleanup");
+            dialog.Close();
+        }));
+        Assert(await control.KeepAsync(125829120), "Closing cleanup dialog preserves verified downloads");
+        window.EndAuditProgress();
+        await AuditStartupStop(window);
+        if (Environment.GetEnvironmentVariable("DESTINY_TEST_JDK") is { } java)
+            await AuditJvmStop(window, java);
+        window.Close();
+        await AuditTransfers();
     }
 
     private static Task AuditUninstall()
@@ -620,7 +705,7 @@ internal static partial class Program
         System.Windows.Documents.TextElement.SetForeground(root, (Brush)Application.Current.FindResource("Ink"));
         var profiles = Get<CheckBox>(dialog, "ProfilesOption"); var games = Get<CheckBox>(dialog, "GamesOption");
         Assert(profiles.IsChecked != true && games.IsChecked != true, "Uninstall preserves all player data by default");
-        void Render(string name, double scale, double width = 780, double height = 566)
+        void Render(string name, double scale, double width = 780, double height = 504)
         {
             root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();
             foreach (var visual in Descendants<UIElement>(root)) visual.InvalidateVisual();
@@ -639,6 +724,9 @@ internal static partial class Program
         Assert(Get<Border>(dialog, "GameDetails").Visibility == Visibility.Visible && Get<TextBlock>(dialog, "GamePaths").Text.Contains(instance), "Game cleanup reveals exact owned paths before confirmation");
         Render("uninstall-game-removal", 1);
         Render("uninstall-compact", 1, 730, 440);
+        var warning = Get<TextBlock>(dialog, "GameWarning");
+        var warningBounds = warning.TransformToAncestor(root).TransformBounds(new Rect(warning.RenderSize));
+        Assert(warning.Visibility == Visibility.Visible && warningBounds.Bottom <= 440 && warning.Text.Contains("mundos"), "World deletion warning remains visible in the compact footer");
         games.IsChecked = false; profiles.IsChecked = false;
         Assert(Get<Border>(dialog, "GameDetails").Visibility == Visibility.Collapsed, "Deselection hides destructive game warning");
         Assert(File.ReadAllText(paths.ConfigFile) == "test profile - keep" && File.Exists(Path.Combine(instance, "world.fixture")), "Selection and rendering never delete player files");
@@ -654,6 +742,30 @@ internal static partial class Program
         Assert(Descendants<Button>(farewellRoot).Any(b => Equals(b.Content, "CERRAR") && b.IsDefault), "Farewell has an accessible close action");
         farewell.Close();
         return Task.CompletedTask;
+    }
+
+    private static void AuditGoldContrast(MainWindow window)
+    {
+        var letters = (LinearGradientBrush)Application.Current.FindResource("GoldLetter");
+        var panel = ((SolidColorBrush)Application.Current.FindResource("Panel")).Color;
+        Assert(letters.GradientStops.All(stop => Contrast(stop.Color, panel) >= 4.5),
+            "Small gold lettering stays readable across the highlight");
+
+        // Sample the actual layers behind the caption, excluding the dark bevel outside it.
+        var button = Get<Button>(window, "PrimaryButton");
+        var label = Get<TextBlock>(window, "PrimaryLabel");
+        var ink = ((SolidColorBrush)label.Foreground).Color;
+        var bounds = label.TransformToAncestor(button).TransformBounds(new Rect(label.RenderSize));
+        var image = new RenderTargetBitmap((int)button.ActualWidth, (int)button.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        var content = (UIElement)button.Content;
+        var opacity = content.Opacity;
+        try { content.Opacity = 0; image.Render(button); }
+        finally { content.Opacity = opacity; }
+        var area = new Int32Rect((int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height);
+        var pixels = new int[area.Width * area.Height];
+        image.CopyPixels(area, pixels, area.Width * 4, 0);
+        Assert(pixels.Length > 0 && pixels.All(p => Contrast(ink, Color.FromRgb((byte)(p >> 16), (byte)(p >> 8), (byte)p)) >= 4.5),
+            "Primary button caption has readable contrast across the rendered gold background");
     }
 
     private static async Task AuditHeadless()
@@ -692,7 +804,93 @@ internal static partial class Program
             window.SetAuditState(installed, Check("1.4.7", false)); Layout();
             Assert(footer.Visibility == Visibility.Collapsed, $"Idle state '{installed}' has no bottom microcopy");
         }
+        var avatar = Get<Border>(window, "ProfileAvatar");
+        var headerProfile = Get<Button>(window, "ProfileButton");
+        window.SetAuditState("", playerName: ""); Layout();
+        Assert(avatar.Visibility == Visibility.Collapsed && Get<TextBlock>(window, "PlayerInitial").Text == "" &&
+            Get<TextBlock>(window, "PlayerNameText").TranslatePoint(new Point(), headerProfile).X < 20, "Empty profile reserves no avatar space");
+        CaptureContent("home-no-player");
+        window.SetAuditState("1.4.7", Check("1.4.7", false)); Layout();
+        Assert(avatar.Visibility == Visibility.Visible && avatar.ActualWidth == 36, "Named profile restores the portrait");
+        var serverLabel = Get<TextBlock>(window, "ServerLabel");
+        const string host = "play.example.org";
+        (string name, ServerStatus state)[] states =
+        [
+            ("consultando", ServerStatus.Checking), ("online", ServerStatus.Online(host, 32, 100, 48)),
+            ("offline", ServerStatus.Offline(host)), ("solo-online", ServerStatus.Online(host, null, null, 48)),
+            ("mantenimiento", ServerStatus.Maintenance(host)),
+            ("sin-verificar", ServerStatus.Unknown)
+        ];
+        void SetServer(ServerStatus state)
+        {
+            window.ShowServerStatus(state);
+            Layout();
+        }
+        int[] GemPixels(int frameIndex)
+        {
+            window.SetGemFrame(frameIndex);
+            Layout();
+            var badge = Get<Border>(window, "ServerBadge");
+            var pos = badge.TranslatePoint(new Point(), root);
+            var image = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            image.Render(root);
+            var area = new Int32Rect((int)pos.X, (int)pos.Y, (int)badge.ActualWidth, (int)badge.ActualHeight);
+            var pixels = new int[area.Width * area.Height];
+            image.CopyPixels(area, pixels, area.Width * 4, 0);
+            return pixels;
+        }
+        SetServer(ServerStatus.Online(host, 32, 100, 48));
+        var firstGem = GemPixels(0);
+        Assert(!firstGem.SequenceEqual(GemPixels(30)), "The online gem turns at native size");
+        Assert(firstGem.SequenceEqual(GemPixels(ServerGemClock.FrameCount)), "The gem loop returns to its initial frame");
+        SetServer(ServerStatus.Offline(host));
+        Assert(GemPixels(0).SequenceEqual(GemPixels(30)), "Offline stays still after an online session");
+        window.SetGemFrame(0);
+        var gallery = new DrawingVisual();
+        using (var drawing = gallery.RenderOpen())
+        {
+            for (var i = 0; i < states.Length; i++)
+            {
+                var (name, state) = states[i];
+                SetServer(state);
+                Assert(serverLabel.Text == state.State && !serverLabel.Text.Contains(" ms") &&
+                    Get<StackPanel>(window, "PlayerMetric").Visibility == (state.Players is null ? Visibility.Collapsed : Visibility.Visible) &&
+                    Get<TextBlock>(window, "ServerPlayers").Text == (state.Players ?? ""), $"Server status and players only: {name}");
+                Assert((Get<Canvas>(window, "SpinningGem").Visibility == Visibility.Visible) == state.IsOnline &&
+                    (Get<Grid>(window, "StaticGem").Visibility == Visibility.Visible) != state.IsOnline,
+                    $"Only an online server uses the animated gem: {name}");
+                var indicator = Get<Border>(window, "ServerBadge");
+                var bounds = indicator.TransformToAncestor(root).TransformBounds(new Rect(indicator.RenderSize));
+                Assert(bounds.Width < 310 && bounds.Right <= 1000, $"Server badge fits: {name}");
+                var frame = new RenderTargetBitmap(2000, 1240, 192, 192, PixelFormats.Pbgra32);
+                frame.Render(root);
+                var region = new CroppedBitmap(frame, new Int32Rect(1320, (int)Math.Round(bounds.Top + bounds.Bottom) - 70, 660, 140));
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(region));
+                using var file = File.Create(Path.Combine(_output, $"server-{name}.png"));
+                encoder.Save(file);
+                drawing.DrawImage(region, new Rect(i % 2 * 668, i / 2 * 148, 660, 140));
+            }
+        }
+        var sheet = new RenderTargetBitmap(1328, 436, 96, 96, PixelFormats.Pbgra32);
+        sheet.Render(gallery);
+        var galleryEncoder = new PngBitmapEncoder();
+        galleryEncoder.Frames.Add(BitmapFrame.Create(sheet));
+        using (var output = File.Create(Path.Combine(_output, "server-states.png"))) galleryEncoder.Save(output);
+        SetServer(states[1].state);
+        Layout();
+        AuditGoldContrast(window);
         CaptureContent("home");
+        foreach (var size in new[] { (760, 500), (1000, 620) })
+        {
+            Layout(size.Item1, size.Item2);
+            var badge = Get<Border>(window, "ServerBadge");
+            var newsPanel = Get<NewsCarousel>(window, "News");
+            var badgeBounds = badge.TransformToAncestor(root).TransformBounds(new Rect(badge.RenderSize));
+            var newsBounds = newsPanel.TransformToAncestor(root).TransformBounds(new Rect(newsPanel.RenderSize));
+            Assert(badgeBounds.Right <= size.Item1 && badgeBounds.Bottom < newsBounds.Top && serverLabel.ActualWidth > 0 && Get<TextBlock>(window, "ServerPlayers").ActualWidth > 0,
+                $"Server status fits above news at {size.Item1}x{size.Item2}");
+        }
         if (_newsArtwork)
         {
             var news = Get<NewsCarousel>(window, "News");
@@ -737,8 +935,13 @@ internal static partial class Program
         window.SetAuditState("1.4.7", Check("1.4.7", false)); Layout();
         window.SetAuditState("1.4.7", Check("1.4.7", true));
         Assert(Text(window, "PrimaryLabel") == "JUGAR", "A same-version modpack stays playable despite local file differences");
+        Point PlayPosition() => Get<Button>(window, "PrimaryButton").TranslatePoint(new Point(), root);
+        var beforeCheck = PlayPosition();
         window.SetAuditState("1.4.7", checking: true); Layout();
-        Assert(footer.Visibility == Visibility.Visible, "Manifest checks retain useful status");
+        Assert(footer.Visibility == Visibility.Collapsed && Text(window, "PrimaryLabel") == "COMPROBANDO…"
+            && PlayPosition() == beforeCheck, "Home shows manifest checks without shifting the play button");
+        window.SetAuditState("1.4.7", Check("1.4.7", false)); Layout();
+        Assert(PlayPosition() == beforeCheck, "Finishing a manifest check keeps the play button in place");
         window.SetAuditState("1.4.7", error: "Sin conexión"); Layout();
         Assert(footer.Visibility == Visibility.Visible && Get<TextBlock>(window, "StatusDetail").Visibility == Visibility.Visible, "Connection errors retain their explanation");
         CaptureContent("connection-error");
@@ -770,6 +973,12 @@ internal static partial class Program
         Get<Button>(window, "SettingsNav").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Layout();
         var settings = (SettingsPage)Get<ContentControl>(window, "SettingsPageHost").Content;
         var multi = Descendants<CheckBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "MultiAccountToggle");
+        var betaToggle = Descendants<CheckBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "BetaUpdatesToggle");
+        Assert(betaToggle.IsChecked == false, "Beta channel requires opt-in");
+        betaToggle.IsChecked = true;
+        Assert(settings.HasChanges, "Channel edit is tracked");
+        Layout();
+        CaptureContent("beta-channel");
         var autoJoin = Descendants<CheckBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "AutoJoinServerToggle");
         var gameWidth = Descendants<TextBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "GameWidthInput");
         var gameHeight = Descendants<TextBox>(settings).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "GameHeightInput");
@@ -793,7 +1002,7 @@ internal static partial class Program
         Assert(baseInput.Text == LauncherPaths.InstallationBaseDirectory(window.DataPaths.Instances) && fixedFolder.Text == "\\Destiny",
             "Only the installation parent is editable; the existing final folder is fixed");
         Assert(javaInput.Text == LauncherConfig.DefaultJavaArguments, "Java arguments start with the launcher defaults");
-        Assert(!Descendants<TextBlock>(settings).Any(t => t.Text.Contains("carpeta hermana") || t.Text.Contains("Prepara el launcher") || t.Text.Contains("Deja memoria libre")), "Settings keep labels and validation without filler paragraphs");
+        Assert(!Descendants<TextBlock>(settings).Any(t => t.Text.Contains("carpeta hermana") || t.Text.Contains("Prepara el launcher")), "Settings keep labels and validation without filler paragraphs");
         Descendants<RadioButton>(settings).Single(r => System.Windows.Automation.AutomationProperties.GetAutomationId(r) == "PerformanceSection").IsChecked = true;
         Layout();
         var slider = Descendants<Slider>(settings).Single();
@@ -821,11 +1030,20 @@ internal static partial class Program
         ram.Text = "0";
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(saved is null && Descendants<TextBlock>(settings).Any(t => t.Text.Contains("RAM válida")), "RAM validation remains available after removing help paragraphs");
-        var safeSavedRam = Math.Min(12, MemoryPolicy.System.MaximumGb);
+        var warning = Descendants<Border>(settings).Single(b => b.Child is StackPanel panel &&
+            panel.Children.OfType<TextBlock>().Any(t => t.Text == MemoryPolicy.HighAllocationTitle));
+        slider.Value = slider.Maximum;
+        Layout();
+        Assert(warning.Visibility == Visibility.Visible, "High RAM displays the warning via slider");
+        CaptureContent("settings-ram-warning");
+        ram.Text = MemoryPolicy.System.DefaultGb.ToString();
+        Assert(warning.Visibility == Visibility.Collapsed, "Lowering RAM hides the warning");
+        var safeSavedRam = MemoryPolicy.System.MaximumGb;
         ram.Text = safeSavedRam.ToString();
+        Assert(warning.Visibility == Visibility.Visible, "Manual high RAM displays the warning");
         javaInput.Text = "-Ddestiny.test=custom";
         save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        Assert(saved?.RamGb == safeSavedRam && saved.JavaArguments == "-Ddestiny.test=custom" && saved.InstallDirectory == window.DataPaths.Instances,
+        Assert(saved?.BetaUpdates == true && saved.RamGb == safeSavedRam && saved.JavaArguments == "-Ddestiny.test=custom" && saved.InstallDirectory == window.DataPaths.Instances,
             "Saving JVM flags and RAM preserves the existing full installation path");
         javaInput.Text = "-Dtest=\"unfinished";
         saved = null;
@@ -854,6 +1072,8 @@ internal static partial class Program
         gameWidth.Text = "0"; saved = null; save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(saved is null && Descendants<TextBlock>(settings).Any(t => t.Text.Contains("640 y 7680")), "Invalid game width is rejected before settings can be saved");
         gameWidth.Text = "1600";
+        // Keep both clickable track segments visible for the width checks below.
+        slider.Value = Math.Max(1, slider.Maximum - 1);
         Layout(); CaptureContent("settings");
         foreach (var (width, height) in new[] { (820d, 560d), (760d, 500d), (680d, 480d) })
         {
@@ -890,8 +1110,8 @@ internal static partial class Program
         Assert(profileButton.ContextMenu.Items.OfType<MenuItem>().Count() == 3 && profileButton.ContextMenu.Items.OfType<MenuItem>().Count(m => m.IsChecked) == 1,
             "Account dropdown contains saved names, exactly one selection and Manage accounts");
         var menu = profileButton.ContextMenu;
-        menu.Measure(new Size(250, 340)); menu.Arrange(new Rect(0, 0, 250, menu.DesiredSize.Height)); menu.UpdateLayout();
-        var menuBitmap = new RenderTargetBitmap(250, (int)Math.Ceiling(menu.ActualHeight), 96, 96, PixelFormats.Pbgra32); menuBitmap.Render(menu);
+        menu.Measure(new Size(288, 420)); menu.Arrange(new Rect(0, 0, 288, menu.DesiredSize.Height)); menu.UpdateLayout();
+        var menuBitmap = new RenderTargetBitmap(288, (int)Math.Ceiling(menu.ActualHeight), 96, 96, PixelFormats.Pbgra32); menuBitmap.Render(menu);
         var menuEncoder = new PngBitmapEncoder(); menuEncoder.Frames.Add(BitmapFrame.Create(menuBitmap));
         using (var file = File.Create(Path.Combine(_output, "account-menu.png"))) menuEncoder.Save(file);
         Assert(!menu.IsOpen && PresentationSource.FromVisual(menu) is null, "Account menu is rendered without opening its native popup");
@@ -908,12 +1128,12 @@ internal static partial class Program
         var profile = new ProfileDialog("Player_123");
         var profileRoot = (FrameworkElement)profile.Content;
         profile.Content = null;
-        profileRoot.Measure(new Size(450, 280)); profileRoot.Arrange(new Rect(0, 0, 450, 280)); profileRoot.UpdateLayout();
+        profileRoot.Measure(new Size(profile.Width, profile.Height)); profileRoot.Arrange(new Rect(0, 0, profile.Width, profile.Height)); profileRoot.UpdateLayout();
         var profileName = Descendants<TextBox>(profileRoot).Single();
         var profileSave = Descendants<Button>(profileRoot).Single(b => Equals(b.Content, "Guardar nombre"));
-        Assert(profileSave.IsEnabled && !Descendants<TextBlock>(profileRoot).Any(t => t.Text.StartsWith("De 3 a 16")), "Valid offline profile has no permanent instruction paragraph");
+        Assert(profileSave.IsEnabled && Descendants<TextBlock>(profileRoot).Any(t => t.Text == "10 / 16"), "Valid offline profile shows its live character count");
         profileName.Text = "ab";
-        Assert(!profileSave.IsEnabled && Descendants<TextBlock>(profileRoot).Any(t => t.Visibility == Visibility.Visible && t.Text.StartsWith("Usa de 3 a 16")), "Invalid profile retains its useful validation message");
+        Assert(!profileSave.IsEnabled && Descendants<TextBlock>(profileRoot).Any(t => t.Visibility == Visibility.Visible && t.Text.StartsWith("Escribe al menos 3")), "Invalid profile retains its useful validation message");
         profile.Close();
         await AuditAccountsEditor();
         AuditAccountPersistence();

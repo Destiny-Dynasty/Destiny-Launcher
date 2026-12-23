@@ -1,16 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
 using DestinyLauncher.Models;
-using DestinyLauncher.Services;
 
 namespace DestinyLauncher;
 
 public partial class SessionHistoryView : UserControl
 {
-    internal SessionHistoryView(LocalSessions.Summary summary, string? player)
+    internal SessionHistoryView(SessionHistoryPresentation presentation)
     {
         InitializeComponent();
-        DataContext = new SessionHistoryPresentation(summary, player);
+        DataContext = presentation;
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();

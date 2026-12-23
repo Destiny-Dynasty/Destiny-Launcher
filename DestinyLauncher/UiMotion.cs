@@ -42,6 +42,27 @@ public static class UiMotion
         transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, TimeSpan.FromMilliseconds(milliseconds))
         { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
     }
+    public static readonly DependencyProperty HighlightProperty = DependencyProperty.RegisterAttached(
+        "Highlight", typeof(bool), typeof(UiMotion), new PropertyMetadata(false, OnHighlightChanged));
+    public static bool GetHighlight(DependencyObject obj) => (bool)obj.GetValue(HighlightProperty);
+    public static void SetHighlight(DependencyObject obj, bool value) => obj.SetValue(HighlightProperty, value);
+
+    private static void OnHighlightChanged(DependencyObject obj, DependencyPropertyChangedEventArgs e)
+    {
+        if (obj is not UIElement layer) return;
+        var active = (bool)e.NewValue;
+        var from = layer.Opacity;
+        layer.BeginAnimation(UIElement.OpacityProperty, null);
+        layer.Opacity = active ? 1 : 0;
+        if (!SystemParameters.ClientAreaAnimation) return;
+        layer.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(from, layer.Opacity,
+            TimeSpan.FromMilliseconds(active ? 140 : 180))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        });
+    }
+
     internal static void Enter(FrameworkElement element)
     {
         element.BeginAnimation(UIElement.OpacityProperty, null);

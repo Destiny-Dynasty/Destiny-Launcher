@@ -12,7 +12,7 @@ Las siguientes versiones del programa se ofrecerán mediante el actualizador. No
 
 ## Correcciones implementadas
 
-- Memoria: detectar RAM física; usar el 40 % por defecto y limitar al 80 %, redondeando hacia abajo a GB enteros. En Linux se respeta también un límite cgroup menor. La configuración antigua se reduce al máximo permitido, se guarda y se informa al usuario. Guardar o lanzar con valores superiores falla con una advertencia. El slider y sus marcas utilizan el rango detectado. Los argumentos que sustituyen el heap se rechazan en Ajustes y en el lanzamiento real.
+- Memoria: detectar RAM física; usar el 40 % por defecto y avisar sin bloquear desde el 70 % y permitir hasta el 100 %, redondeando hacia abajo a GB enteros. En Linux se respeta también un límite cgroup menor. La configuración antigua se reduce al máximo permitido, se guarda y se informa al usuario. Guardar o lanzar con valores superiores falla con una advertencia. El slider y sus marcas utilizan el rango detectado. Los argumentos que sustituyen el heap se rechazan en Ajustes y en el lanzamiento real.
 - Instalación: enlace discreto «Más opciones» con un modal y el flujo de vinculación de Discord existente. No añade otro OAuth ni cambia los permisos del bot.
 - Fondo: instalador, desinstalador, actualizador y fallback del launcher usan `Assets/Video/reino-poster.jpg`. Las ilustraciones anteriores dejan de empaquetarse. Las imágenes temáticas de las cards y las noticias son recursos distintos y se conservan.
 

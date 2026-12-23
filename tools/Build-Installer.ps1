@@ -14,7 +14,11 @@ $launcherPath = Join-Path $publishPath 'DestinyLauncher.exe'
 if (-not(Test-Path -LiteralPath $launcherPath)) { throw 'Primero publica el launcher.' }
 $version = (Get-Item -LiteralPath $launcherPath).VersionInfo.FileVersion
 if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw 'El launcher no contiene una versión válida.' }
-$releaseVersion = ([version]$version).ToString(3)
+$numericVersion = ([version]$version).ToString(3)
+$releaseVersion = (Get-Item -LiteralPath $launcherPath).VersionInfo.ProductVersion.Split('+')[0]
+if ($releaseVersion -cnotmatch '^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$' -or $releaseVersion.Split('-')[0] -ne $numericVersion) {
+    throw 'Las versiones del ejecutable y del instalador no coinciden.'
+}
 if (-not $CompilerPath) {
     $candidates = @((Join-Path $workspaceRoot 'artifacts\tooling\InnoSetup\ISCC.exe'),
         (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
@@ -47,7 +51,7 @@ $requiredMB = [Math]::Ceiling(($size.Sum + $(if ($Offline) { 0 } else { (Get-Ite
 if (-not $PayloadUrl) { $PayloadUrl = "https://github.com/Destiny-Dynasty/Destiny-Launcher/releases/download/v$releaseVersion/DestinyLauncher-win-x64.zip" }
 $uri = [uri]$PayloadUrl
 if ($uri.Scheme -ne 'https' -and -not($Experimental -and $uri.IsLoopback -and $uri.Scheme -eq 'http')) { throw 'El paquete debe descargarse mediante HTTPS.' }
-$compilerArgs = @("/dAppVersion=$releaseVersion", "/dPayloadDir=$publishPath", "/dOutputPath=$outputPath",
+$compilerArgs = @("/dAppVersion=$releaseVersion", "/dNumericVersion=$numericVersion", "/dPayloadDir=$publishPath", "/dOutputPath=$outputPath",
     "/dPayloadUrl=$PayloadUrl", "/dPayloadHash=$hash", "/dPayloadSize=$($size.Sum)", "/dRequiredMB=$requiredMB", "/dBackgroundImage=$artwork", "/dLogoImage=$(Join-Path (Split-Path -Parent $artwork) 'setup-logo.png')", "/dArtworkDir=$(Split-Path -Parent $artwork)")
 if ($Offline) { $compilerArgs += '/dOffline=1' }
 if ($Experimental) { $compilerArgs += @('/dExperimental=1', "/dDataRoot=$DataRoot") }

@@ -4,6 +4,9 @@ namespace DestinyLauncher.Models;
 
 internal sealed record LauncherPresentation(string Action, string State, string Status, string Detail, string Tone)
 {
+    internal static bool NeedsInstall(string installed, PackUpdateCheck? check) =>
+        string.IsNullOrWhiteSpace(installed) || (check != null && installed != check.Manifest.Version);
+
     internal static LauncherPresentation Describe(string installed, PackUpdateCheck? check, bool checking, string? error, bool failed, bool localFallbackAllowed = true)
     {
         var hasInstall = !string.IsNullOrWhiteSpace(installed);

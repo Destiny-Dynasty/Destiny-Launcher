@@ -23,42 +23,20 @@ public sealed class MinecraftService
         var modFolder = Path.Combine(_paths.Instance(pack.Slug), "mods");
         InstallationDataService.RejectLinks(modFolder);
         Directory.CreateDirectory(modFolder);
-        var options = CreateLaunchOptions(config, authenticatedSession, modFolder);
+        var server = config.AutoJoinServer ? await DestinyServer.ReadAsync(_paths, token) : null;
+        var options = CreateLaunchOptions(config, authenticatedSession, modFolder, server);
         await new SharedGameDataMigration(_paths).MigrateAsync(token);
-        try { options.JavaPath = await new JavaRuntimeService(_paths, _log).EnsureAsync(pack.JavaVersion, progress, token); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (Exception ex) { throw new JavaRuntimeException($"No se pudo preparar Java {pack.JavaVersion}. Comprueba la conexión y el espacio disponible y vuelve a intentarlo.", ex); }
+        options.JavaPath = await EnsureJavaAsync(pack.JavaVersion, progress, token);
         _log.Info($"Using managed Java {pack.JavaVersion}: {options.JavaPath}");
         var profileContext = await GameProfileSession.BeginAsync(_paths, pack.Slug, token);
         GameProfileSession? profileSession = profileContext;
         MinecraftGameSession? startedSession = null;
         try
         {
-            var instance = new MinecraftPath(_paths.GameDirectory);
-            progress.Report(("Consultando Fabric estable para Minecraft " + config.MinecraftVersion, .7));
-            config.FabricLoaderVersion = await GetLatestStableFabricAsync(config.MinecraftVersion, config.FabricLoaderVersion, token);
-            _log.Info($"Using Fabric Loader {config.FabricLoaderVersion} for Minecraft {config.MinecraftVersion}.");
-            var parameters = MinecraftLauncherParameters.CreateDefault(instance);
-            UseManagedRuntime(parameters);
-            // Complete local metadata needs no Mojang version-list download on every launch.
-            if (HasLocalProfile(instance, config.MinecraftVersion, null)
-                && HasLocalProfile(instance, FabricProfile(config.MinecraftVersion, config.FabricLoaderVersion), config.MinecraftVersion))
-                parameters.VersionLoader = new LocalJsonVersionLoader(instance);
-            var launcher = new MinecraftLauncher(parameters);
-            var lastDownloadProgress = -250L;
-            var downloadClock = Stopwatch.StartNew();
-            launcher.ByteProgressChanged += (_, e) =>
-            {
-                if (e.TotalBytes <= 0) return;
-                var now = downloadClock.ElapsedMilliseconds;
-                var previous = Interlocked.Read(ref lastDownloadProgress);
-                if (e.ProgressedBytes < e.TotalBytes && (now - previous < 250 || Interlocked.CompareExchange(ref lastDownloadProgress, now, previous) != previous)) return;
-                progress.Report(($"Descargando Minecraft · {e.ProgressedBytes}/{e.TotalBytes} bytes", .05 + (double)e.ProgressedBytes / e.TotalBytes * .55));
-            };
-            progress.Report(("Instalando Fabric " + config.FabricLoaderVersion, .74));
-            using var fabricClient = new HttpClient();
-            var fabric = new FabricInstaller(fabricClient);
-            var profile = await PrepareFabricAsync(launcher, fabric, instance, config.MinecraftVersion, config.FabricLoaderVersion, progress, token);
+            using var gameClient = LaunchControl.Client(progress, token);
+            var (launcher, instance, profile, loaderVersion) = await PrepareFilesAsync(config.MinecraftVersion, config.FabricLoaderVersion, gameClient, progress, token);
+            config.FabricLoaderVersion = loaderVersion;
+            progress.Report(("Iniciando Minecraft", 1));
             await GameOptionsFile.SetFullscreenAsync(instance.BasePath, config.WindowMode == GameWindowMode.Fullscreen, token);
             var process = await launcher.BuildProcessAsync(profile, options, token);
             if (OperatingSystem.IsWindows())
@@ -69,6 +47,7 @@ public sealed class MinecraftService
             var presence = MinecraftPresenceSignal.Attach(process.StartInfo, config.DiscordRichPresence);
             startedSession = MinecraftGameSession.Start(process, profileContext, presence);
             await profileContext.AttachProcessAsync(startedSession.Process, CancellationToken.None);
+            token.ThrowIfCancellationRequested();
             profileSession = null;
             return startedSession;
         }
@@ -77,19 +56,71 @@ public sealed class MinecraftService
             if (startedSession is not null)
             {
                 using var session = startedSession;
-                var startedProcess = session.Process;
-                try { if (!startedProcess.HasExited) { startedProcess.Kill(); await startedProcess.WaitForExitAsync(); } } catch { }
+                await MinecraftGameSession.StopStartupAsync(session.Process);
             }
-            if (profileSession is not null) await profileSession.CompleteAsync();
+            if (profileSession is not null) await profileSession.CompleteAsync(aborted: true);
             throw;
         }
     }
 
-    internal static MLaunchOption CreateLaunchOptions(LauncherConfig config, MSession? authenticatedSession = null, string? modsFolder = null) => new()
+    // Complete the shared runtime before committing the modpack version. No player
+    // identity, profile swap, session history or game process is needed for this step.
+    internal async Task InstallRuntimeAsync(PackManifest manifest, IProgress<(string status, double value)> progress, CancellationToken token)
+    {
+        await new SharedGameDataMigration(_paths).MigrateAsync(token);
+        await EnsureJavaAsync(manifest.JavaVersion, progress, token);
+        using var fileLock = SharedGameDirectoryLock.Acquire(_paths, "Cierra Minecraft antes de instalar el juego.");
+        using var client = LaunchControl.Client(progress, token);
+        await PrepareFilesAsync(manifest.MinecraftVersion, manifest.FabricLoaderVersion, client, progress, token);
+        progress.Report(("Preparando modpack", 0));
+    }
+
+    private async Task<string> EnsureJavaAsync(int javaVersion, IProgress<(string status, double value)> progress, CancellationToken token)
+    {
+        try { return await new JavaRuntimeService(_paths, _log).EnsureAsync(javaVersion, progress, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception ex) { throw new JavaRuntimeException($"No se pudo preparar Java {javaVersion}. Comprueba la conexión y el espacio disponible y vuelve a intentarlo.", ex); }
+    }
+
+    private async Task<(MinecraftLauncher, MinecraftPath, string, string)> PrepareFilesAsync(
+        string minecraftVersion, string loaderVersion, HttpClient gameClient,
+        IProgress<(string status, double value)> progress, CancellationToken token)
+    {
+        var instance = new MinecraftPath(_paths.GameDirectory);
+        progress.Report(("Consultando Fabric estable para Minecraft " + minecraftVersion, .7));
+        loaderVersion = await GetLatestStableFabricAsync(minecraftVersion, loaderVersion, token);
+        _log.Info($"Using Fabric Loader {loaderVersion} for Minecraft {minecraftVersion}.");
+        var parameters = MinecraftLauncherParameters.CreateDefault(instance, gameClient);
+        UseManagedRuntime(parameters);
+        parameters.GameInstaller = new StagedGameInstaller(parameters.GameInstaller!, progress);
+        // Complete local metadata needs no Mojang version-list download on every launch.
+        if (HasLocalProfile(instance, minecraftVersion, null)
+            && HasLocalProfile(instance, FabricProfile(minecraftVersion, loaderVersion), minecraftVersion))
+            parameters.VersionLoader = new LocalJsonVersionLoader(instance);
+        var launcher = new MinecraftLauncher(parameters);
+        var lastDownloadProgress = -250L;
+        var downloadClock = Stopwatch.StartNew();
+        launcher.ByteProgressChanged += (_, e) =>
+        {
+            if (e.TotalBytes <= 0) return;
+            var now = downloadClock.ElapsedMilliseconds;
+            var previous = Interlocked.Read(ref lastDownloadProgress);
+            if (e.ProgressedBytes < e.TotalBytes && (now - previous < 250 || Interlocked.CompareExchange(ref lastDownloadProgress, now, previous) != previous)) return;
+            progress.Report(($"Descargando Minecraft · {e.ProgressedBytes}/{e.TotalBytes} bytes", .05 + (double)e.ProgressedBytes / e.TotalBytes * .55));
+        };
+        progress.Report(("Instalando Fabric " + loaderVersion, .74));
+        var fabric = new FabricInstaller(gameClient);
+        var profile = await PrepareFabricAsync(launcher, fabric, instance, minecraftVersion, loaderVersion, progress, token);
+        await LaunchControl.CheckpointAsync(progress, token);
+        return (launcher, instance, profile, loaderVersion);
+    }
+
+    internal static MLaunchOption CreateLaunchOptions(LauncherConfig config, MSession? authenticatedSession = null, string? modsFolder = null, ServerSettings? server = null) => new()
     {
         Session = ResolveSession(config, authenticatedSession),
         MaximumRamMb = checked(config.RamGb * 1024),
-        ServerIp = config.AutoJoinServer ? "destinydynasty.tatnikhost.net" : null,
+        ServerIp = config.AutoJoinServer && server is { AutoJoinEnabled: true, Maintenance: false } ? server.Address : null,
+        ServerPort = server?.Port ?? 25565,
         ScreenWidth = config.GameWidth,
         ScreenHeight = config.GameHeight,
         FullScreen = config.WindowMode == GameWindowMode.Fullscreen,

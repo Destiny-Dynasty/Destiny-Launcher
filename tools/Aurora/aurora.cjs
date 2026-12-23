@@ -83,27 +83,8 @@ function leaf(x, y, X, Y, w, t) {
     full: bitmap(data, size),
   });
 }
-// Leaf pivots, apex, width and delay. The central vein acts as a hinge.
-for (const [x, y, X, Y, w, t] of [
-  [356, 488, 294, 536, 20, 22],
-  [291, 481, 218, 531, 24, 23.4],
-  [252, 458, 165, 461, 24, 25],
-  [301, 429, 248, 385, 15, 26],
-  [244, 416, 156, 375, 28, 27],
-  [328, 400, 275, 334, 17, 28],
-  [267, 372, 197, 304, 25, 29],
-  [392, 427, 341, 360, 20, 28.2],
-  [315, 334, 242, 241, 29, 31],
-  [384, 357, 322, 284, 23, 32],
-  [421, 382, 397, 332, 12, 30],
-  [370, 287, 301, 181, 30, 34],
-  [423, 318, 378, 231, 23, 35.4],
-  [416, 231, 365, 136, 27, 37.3],
-]) {
-  leaf(x, y, X, Y, w, t);
-  leaf(899 - x, y, 899 - X, Y, w, t + 0.6);
-}
-leaf(449, 217, 449, 77, 32, 40);
+const swipe = require("./swipe.cjs");
+for (const point of swipe.points) leaf(...point);
 
 const sprout = canvas(),
   frameData = sprout.createImageData(900, 900),
@@ -197,7 +178,7 @@ function streak(c, pts, t, start, end, width, power) {
   c.restore();
 }
 function lightPass(c, target, t, level) {
-  const x = mix(-260, 1200, smooth(44, 68, t));
+  const x = mix(-260, 1200, swipe.progress(t));
   const g = c.createLinearGradient(x - 170, 357, x + 170, 543);
   for (let [p, o] of [
     [0, 0],
@@ -352,8 +333,8 @@ function compose(t) {
   star(c, 449, 104, 119, pulse(t, 44.4, 2.4));
   if (t > 49)
     for (let f of leaves) {
-      const a = (f.X + 0.547 * (f.Y - 450) + 260) / 1460;
-      const rel = smooth(44, 68, t);
+      const a = swipe.lightAt(f.X, f.Y);
+      const rel = swipe.progress(t);
       if (f.l > 90)
         star(c, f.X * 0.64 + f.x * 0.36, f.Y * 0.64 + f.y * 0.36, 26, 0.66 * pulse(rel, a, 0.033));
     }
@@ -511,10 +492,12 @@ async function main() {
   // The launcher reads the numbered frames from the ZIP. Leave the checked-in asset intact for comparison.
   const output = path.resolve(__dirname, "../../artifacts/aurora");
   fs.mkdirSync(output, { recursive: true });
-  for (let i = 0; i < 183; i++) {
+  // Reserve the last 27 ticks of the original 183 for the window crossfade.
+  const frames = 156;
+  for (let i = 0; i < frames; i++) {
     const file = String(i).padStart(4, "0") + ".png";
     // Keep the choreography in its original 24 fps timebase and sample it at 60 fps.
-    const master = render((i * 24) / 60);
+    const master = render(((i * 182) / (frames - 1)) * (24 / 60));
     png.clearRect(0, 0, 512, 512);
     const im = await loadImage(master);
     png.imageSmoothingQuality = "high";

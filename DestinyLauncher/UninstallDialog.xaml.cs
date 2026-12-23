@@ -14,7 +14,7 @@ internal partial class UninstallDialog : Window
         InitializeComponent();
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
-        VersionLabel.Text = "v" + (typeof(App).Assembly.GetName().Version?.ToString(3) ?? "");
+        VersionLabel.Text = "v" + LauncherVersion.Installed;
         Closing += (_, e) => e.Cancel = _removing;
         PreviewKeyDown += (_, e) =>
         {
@@ -28,17 +28,20 @@ internal partial class UninstallDialog : Window
     private void Selection_Changed(object sender, RoutedEventArgs e)
     {
         // XAML can raise selection events before all named elements exist.
-        if (Summary is null || GameDetails is null) return;
+        if (Summary is null || GameDetails is null || GameWarning is null) return;
         ErrorMessage.Visibility = Visibility.Collapsed;
-        GameDetails.Visibility = GamesOption.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        GameDetails.Visibility = Visibility.Collapsed;
+        GameWarning.Visibility = GamesOption.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (GamesOption.IsChecked == true)
         {
             try
             {
                 var plan = _data.PlanGameRemoval();
-                GameWarning.Text = plan.Count == 0 ? "No hay instalaciones registradas." : "También se borrarán mundos, capturas y mods.";
+                GameWarning.Text = plan.Count == 0 ? "No hay instalaciones registradas." : "Se borrarán también los mundos, las capturas y los mods de esas carpetas.";
                 GamePaths.Text = string.Join("\n", plan);
-                GamePaths.Visibility = plan.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                GameDetails.Visibility = plan.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                if (plan.Count > 0 && IsLoaded)
+                    Dispatcher.BeginInvoke(new Action(() => { if (GameDetails.IsVisible) GameDetails.BringIntoView(); }));
             }
             catch (Exception ex)
             {

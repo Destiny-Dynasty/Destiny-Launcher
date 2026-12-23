@@ -5,20 +5,14 @@ namespace DestinyLauncher;
 
 public partial class MainWindow
 {
-    private async void MoreInstallationOptions_Click(object sender, System.Windows.RoutedEventArgs e)
+    private void MoreInstallationOptions_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         if (_busy) return;
-        if (_discord.IsLinked)
-        {
-            await RefreshDiscordAsync();
-            LauncherDialog.Inform(this, "Más opciones", _discord.Access?.Staff == true
-                ? "Tu cuenta tiene acceso a Destiny Staff."
-                : "Tu cuenta de Discord no tiene acceso a más modpacks.");
-            return;
-        }
-        if (LauncherDialog.Confirm(this, "Más opciones", "Inicia sesión con Discord para acceder a más opciones.", "Vincular Discord", "Cancelar"))
-            await ManageDiscordAsync();
+        var dialog = new DiscordLinkDialog(_discord, OpenExternalLink, RefreshDiscordAsync, _previewMode) { Owner = this };
+        dialog.ShowDialog();
+        if (!_closed) Refresh();
     }
+    private bool StaffVisible => _discord.Access?.Staff == true || !string.IsNullOrEmpty(Installed(_config.DestinyStaff));
     private bool _discordChecking;
     private async Task<bool> RefreshDiscordAsync()
     {
@@ -29,13 +23,15 @@ public partial class MainWindow
         catch (Exception error) { if (!_closed) SetNotice("Discord no disponible", DiscordLinkService.FriendlyError(error), "Error"); }
         finally { _discordChecking = false; }
         if (_closed) return false;
-        if (_discord.Access?.Staff != true && _config.SelectedEdition == PackEdition.DestinyStaff)
-        {
-            _config.SelectedEdition = PackEdition.Destiny;
-            _manifestCheck = null; _manifestError = null; _editionChecks.Remove(PackEdition.DestinyStaff);
-            if (!_previewMode) TrySaveConfig();
-        }
+        if (!StaffVisible && _config.SelectedEdition == PackEdition.DestinyStaff)
+            ResetStaffSelection();
         Refresh(); return _discord.Access?.Staff == true;
+    }
+    private void ResetStaffSelection()
+    {
+        _config.SelectedEdition = PackEdition.Destiny;
+        _manifestCheck = null; _manifestError = null; _editionChecks.Remove(PackEdition.DestinyStaff);
+        if (!_previewMode) TrySaveConfig();
     }
     private string DiscordStatus => _discord.Access is { } access ? access.Username + (access.Staff ? " · Staff" : "")
         : _discord.IsLinked ? "Sin verificar" : "Sin vincular";

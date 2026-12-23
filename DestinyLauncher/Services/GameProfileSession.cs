@@ -73,12 +73,17 @@ internal sealed class GameProfileSession : IAsyncDisposable
         _processStarted = true;
     }
 
-    internal async Task CompleteAsync()
+    internal async Task CompleteAsync(bool aborted = false)
     {
         if (_completed) return;
         _completed = true;
         try
         {
+            if (aborted && _processStarted)
+            {
+                await WriteJournalAsync(new Journal(_slug, "prepared"), CancellationToken.None);
+                _processStarted = false;
+            }
             if (_processStarted) await CaptureAsync(CancellationToken.None);
             else await RestoreBackupAsync(CancellationToken.None);
             if (_processStarted)

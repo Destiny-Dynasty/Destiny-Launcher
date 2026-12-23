@@ -14,24 +14,77 @@ internal static partial class Program
 {
     private static async Task AuditDiscord()
     {
-        var window = new MainWindow(previewMode: true, dataRoot: Path.Combine(_output, "data"))
+        var window = new MainWindow(previewMode: true, dataRoot: Path.Combine(_output, "data", Guid.NewGuid().ToString("N")[..8]))
             { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
         window.Show(); await Idle();
         Assert(Get<RadioButton>(window, "StaffButton").Visibility == Visibility.Collapsed, "Staff is absent before Discord authorization");
         Get<Button>(window, "InstallationNav").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Idle();
+        void CheckPrivateContent(Window dialog, bool allowed)
+        {
+            var text = Descendants<TextBlock>(dialog).Where(t => t.IsVisible).Select(t => t.Text);
+            Assert(text.Any(value => value.Contains("Staff", StringComparison.OrdinalIgnoreCase)
+                || value.Contains("equipo de Destiny", StringComparison.OrdinalIgnoreCase)
+                || value.Contains("edición de equipo", StringComparison.OrdinalIgnoreCase)) == allowed,
+                $"{dialog.Title}: restricted content matches verified access ({allowed})");
+        }
+        void CheckHistory(bool allowed)
+        {
+            var summary = new LocalSessions.Summary(120, 2, [
+                new(Guid.NewGuid(), "", "Destiny Staff", DateTimeOffset.Now, 60, "Completado", 0),
+                new(Guid.NewGuid(), "", "Destiny Lite", DateTimeOffset.Now, 60, "Completado", 0)]);
+            var history = window.CreateSessionsDialog(summary, "Destiny_Test");
+            history.Show();
+            history.UpdateLayout();
+            CheckPrivateContent(history, allowed);
+            Assert(Descendants<TextBlock>(history).Any(t => t.Text == "Destiny Lite"), "Public sessions remain visible");
+            history.Close();
+        }
+        CheckHistory(false);
         var closeOptions = window.Dispatcher.BeginInvoke(new Action(async () =>
         {
             var dialog = Application.Current.Windows.OfType<Window>().Single(w => w.IsVisible && w.Owner == window);
-            Assert(dialog.Title == "Más opciones" && Descendants<TextBlock>(dialog).Any(t => t.Text.Contains("Inicia sesión con Discord")), "Installation explains Discord linking in a modal");
+            Assert(dialog.Title == "Acceso con Discord" && Descendants<TextBlock>(dialog).Any(t => t.Text.Contains("Inicia sesión con Discord")), "Installation explains Discord linking in a modal");
             Assert(Descendants<Button>(dialog).Any(b => Equals(b.Content, "Vincular Discord")), "More options exposes the existing Discord link flow");
             await Task.Delay(350);
+            CheckPrivateContent(dialog, false);
             Capture(dialog, "installation-more-options");
             Descendants<Button>(dialog).Single(b => Equals(b.Content, "Cancelar")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }));
-        ((System.Windows.Documents.Hyperlink)window.FindName("MoreInstallationOptions")).RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+        Get<Button>(window, "MoreInstallationOptions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await closeOptions;
+        async Task InspectDialog(string control, string file, Action<Window> inspect)
+        {
+            var result = new TaskCompletionSource();
+            _ = window.Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                var dialog = window.OwnedWindows.Cast<Window>().Single(w => w.IsVisible);
+                try
+                {
+                    await Task.Delay(380);
+                    CheckPrivateContent(dialog, file is "access-granted" or "manager-granted" or "manager-after-revoke" or "launch-denied");
+                    Capture(dialog, file);
+                    Assert(Descendants<TextBlock>(dialog).All(t => t.ActualHeight < 95),
+                        $"{file}: text stays readable in the modal");
+                    Assert(Descendants<Button>(dialog).Where(b => b.IsVisible).All(b =>
+                        b.TranslatePoint(new Point(0, b.ActualHeight), dialog).Y <= dialog.ActualHeight + 1),
+                        $"{file}: all actions fit in the modal");
+                    inspect(dialog);
+                    result.TrySetResult();
+                }
+                catch (Exception ex) { result.TrySetException(ex); }
+                finally { dialog.Close(); }
+            }));
+            Get<Button>(window, control).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await result.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        }
         void CheckCards(int count, string size)
         {
+            var heading = Get<TextBlock>(window, "EditionHeading");
+            var manage = Get<Button>(window, "ManageInstallations");
+            var access = Get<Button>(window, "MoreInstallationOptions");
+            Assert(heading.TranslatePoint(new Point(heading.DesiredSize.Width, 0), window).X <= manage.TranslatePoint(new Point(), window).X
+                && access.TranslatePoint(new Point(access.ActualWidth, 0), window).X < window.ActualWidth,
+                $"{size}: actions fit next to the heading");
             var panel = Get<Grid>(window, "EditionGrid");
             var cards = new[] { "DestinyButton", "LiteButton", "StaffButton" }.Select(name => Get<RadioButton>(window, name)).Where(card => card.IsVisible).ToArray();
             Assert(cards.Length == count && cards.All(card => card.ActualHeight >= 90 && card.ActualWidth >= 150), $"{size}: authorized variants form {count} readable illustrated cards");
@@ -55,6 +108,33 @@ internal static partial class Program
             Assert(!Descendants<ScrollViewer>(Get<Grid>(window, "InstallationView")).Any(), $"{size}: Installation has no scroll container");
         }
         CheckCards(2, "1000x620, no Staff"); Capture(window, "installation-two-cards");
+        await InspectDialog("ManageInstallations", "manager-empty", dialog =>
+            Assert(!Descendants<Button>(dialog).Any(b => Equals(b.Content, "Desinstalar")), "No removal action for absent editions"));
+        window.SetAuditState("2026.0.1-alpha.11", playerName: "Destiny_Test");
+        string? opened = null;
+        window.OpenDirectory = path => opened = path;
+        await InspectDialog("ManageInstallations", "manager", dialog =>
+        {
+            var buttons = Descendants<Button>(dialog).ToList();
+            buttons.Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Abrir carpeta de Destiny")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(opened == window.DataPaths.Instance("destiny"), "Manager opens the selected edition folder");
+            _ = dialog.Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                var confirm = dialog.OwnedWindows.Cast<Window>().Single(w => w.IsVisible);
+                await Task.Delay(380);
+                Capture(confirm, "confirm-removal");
+                Descendants<Button>(confirm).Single(b => Equals(b.Content, "Cancelar")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            buttons.Single(b => Equals(b.Content, "Desinstalar")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(File.Exists(Path.Combine(opened!, "destiny-installed.json")), "Canceling removal preserves the installed edition");
+        });
+        window.SetAuditState("2026.0.1-alpha.11", edition: PackEdition.DestinyLite);
+        await InspectDialog("ManageInstallations", "manager-two", dialog =>
+            Assert(Descendants<TextBlock>(dialog).Any(t => t.Text == "2 instaladas" && t.DesiredSize.Width > 50),
+                "Manager counts the installed editions"));
+        window.SetAuditState("", edition: PackEdition.DestinyLite);
+        window.SetAuditState("");
         Get<RadioButton>(window, "LiteButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Idle();
         var handler = new DiscordAuditHandler();
         var service = new DiscordLinkService(window.DataPaths, new HttpClient(handler), new Uri("http://127.0.0.1/"));
@@ -65,7 +145,12 @@ internal static partial class Program
         Get<Button>(window, "InstallationNav").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Idle(); Capture(window, "staff-installation");
         Assert(Get<RadioButton>(window, "StaffButton").IsVisible, "Staff selector is actually visible inside the Installation page");
         Assert(Get<RadioButton>(window, "LiteButton").IsChecked == true && Get<RadioButton>(window, "StaffButton").IsChecked == false, "Granting Staff preserves the selected modpack");
+        Assert(Get<Border>(window, "StaffLock").Visibility == Visibility.Collapsed, "Verified Staff has no lock");
         CheckCards(3, "1000x620, Staff");
+        CheckHistory(true);
+        await InspectDialog("ManageInstallations", "manager-granted", _ => { });
+        await InspectDialog("MoreInstallationOptions", "access-granted", dialog =>
+            Assert(Descendants<TextBlock>(dialog).Any(t => t.Text == "Acceso confirmado"), "Staff access confirmed in dialog"));
         foreach (var (width, height) in new[] { (820d, 560d), (680d, 480d) })
         {
             window.Width = width; window.Height = height; await Idle(); CheckCards(3, $"{width}x{height}, Staff");
@@ -89,9 +174,34 @@ internal static partial class Program
             Capture(window, $"installation-error-{width}-{height}");
         }
         window.Width = 1000; window.Height = 620; await Idle();
-        handler.Staff = false; await service.RefreshAsync(CancellationToken.None); window.SetAuditState("", playerName: "Destiny_Test");
-        Assert(Get<RadioButton>(window, "StaffButton").Visibility == Visibility.Collapsed, "Removing Discord role hides Staff again");
-        CheckCards(2, "Staff revoked"); Capture(window, "installation-after-revoke");
+        window.SetAuditState("2026.0.1-alpha.11", edition: PackEdition.DestinyStaff);
+        handler.Staff = false;
+        await InspectDialog("MoreInstallationOptions", "account-linked", dialog =>
+            Assert(Descendants<TextBlock>(dialog).Any(t => t.Text == "Cuenta vinculada"), "Ordinary Discord login is a success"));
+        Assert(Get<RadioButton>(window, "StaffButton").Visibility == Visibility.Visible
+            && Get<TextBlock>(window, "EditionText").Text == "Destiny Staff", "Installed Staff stays selected after role loss");
+        CheckHistory(true);
+        await InspectDialog("ManageInstallations", "manager-after-revoke", dialog =>
+            Assert(Descendants<TextBlock>(dialog).Any(t => t.Text == "1 instalada")
+                && Descendants<Button>(dialog).Any(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Desinstalar Destiny Staff" && b.IsEnabled),
+                "Installed Staff can still be removed"));
+        CheckCards(3, "Staff revoked"); Capture(window, "installation-after-revoke");
+        var badge = Get<Border>(window, "StaffLock");
+        var homeLock = Get<System.Windows.Shapes.Path>(window, "HomeStaffLock");
+        Assert(badge.IsVisible && !badge.IsHitTestVisible && homeLock.Visibility == Visibility.Visible, "Both selectors show a non-blocking lock");
+        Get<RadioButton>(window, "LiteButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Idle();
+        Assert(badge.IsVisible && homeLock.Visibility == Visibility.Collapsed, "Only Staff remains locked after switching to Lite");
+        window.Width = 760; window.Height = 500; await Idle(); Capture(window, "staff-lock-compact");
+        window.Width = 1000; window.Height = 620;
+        Get<RadioButton>(window, "StaffButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Idle();
+        Assert(homeLock.Visibility == Visibility.Visible, "Locked edition remains selectable");
+        await InspectDialog("InstallPrimaryButton", "launch-denied", dialog =>
+            Assert(Descendants<TextBlock>(dialog).Any(t => t.Text.Contains("rol necesario")), "Staff launch explains missing permission"));
+        new InstallationDataService(window.DataPaths).RemoveInstance(window.DataPaths.Instance("destiny-staff"));
+        await InspectDialog("MoreInstallationOptions", "after-removal", _ => { });
+        CheckCards(2, "Staff removed");
+        Assert(!badge.IsVisible && homeLock.Visibility == Visibility.Collapsed, "No dangling lock after removal");
+        CheckHistory(false);
         var offline = new DiscordLinkService(window.DataPaths, new HttpClient(new DiscordOfflineHandler()));
         var dialog = new DiscordLinkDialog(offline, _ => throw new Exception("Offline flow must not open browser"))
             { Owner = window, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000 };
@@ -110,7 +220,7 @@ internal static partial class Program
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             object body = request.RequestUri!.AbsolutePath.EndsWith("/link") ? new { id = new string('a', 64) }
-                : new { username = "Destiny Staff", staff = Staff, token = new string('b', 64) };
+                : new { username = "Destiny_Test", staff = Staff, token = new string('b', 64) };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") });
         }
     }

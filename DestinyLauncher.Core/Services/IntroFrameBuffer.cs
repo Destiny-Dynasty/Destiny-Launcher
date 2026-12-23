@@ -6,8 +6,8 @@ namespace DestinyLauncher.Services;
 /// <summary>Decodes the original intro off the UI thread with bounded look-ahead.</summary>
 internal sealed class IntroFrameBuffer<T> : IDisposable where T : class
 {
-    internal const int FrameCount = 183;
-    internal const double FramesPerSecond = 60;
+    internal const int FrameCount = IntroTiming.FrameCount;
+    internal const double FramesPerSecond = IntroTiming.FramesPerSecond;
     internal const int Capacity = 3;
     private readonly Channel<(int Index, T Frame)> _frames = Channel.CreateBounded<(int, T)>(
         new BoundedChannelOptions(Capacity) { SingleWriter = true, SingleReader = true, FullMode = BoundedChannelFullMode.Wait });

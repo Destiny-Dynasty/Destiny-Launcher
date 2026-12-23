@@ -19,6 +19,7 @@ public sealed partial class App : Application
 #endif
         }
     }
+    internal static string? SetupPackage { get; set; }
     internal static string? DataRoot { get; set; }
     internal static LauncherSection? InitialSection { get; set; }
     internal static string? LinkName { get; set; }
@@ -36,23 +37,30 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            if (IsVisualAudit) desktop.MainWindow = new MainWindow(DataRoot);
+            if (SetupPackage is { } package) desktop.MainWindow = new SetupWindow(package);
+            else if (IsVisualAudit) desktop.MainWindow = new MainWindow(DataRoot);
             else
             {
+                var service = new LinuxLauncherService(DataRoot);
                 try
                 {
-                    desktop.MainWindow = new IntroWindow(() =>
+                    var intro = new IntroWindow(service.Settings.IntroSoundEnabled, () =>
                     {
-                        var launcher = new MainWindow(DataRoot);
+                        var launcher = new MainWindow(DataRoot, service);
                         desktop.MainWindow = launcher;
+                        var surface = (Avalonia.Controls.Control)launcher.Content!;
+                        surface.Opacity = 0;
                         launcher.Show();
                         ConnectLinks(launcher);
+                        return surface;
                     });
+                    desktop.MainWindow = intro;
+                    intro.Closed += (_, _) => { if (desktop.MainWindow == intro) service.Dispose(); };
                 }
                 catch (Exception ex)
                 {
                     System.Diagnostics.Trace.WriteLine($"Intro omitida: {ex}");
-                    desktop.MainWindow = new MainWindow(DataRoot);
+                    desktop.MainWindow = new MainWindow(DataRoot, service);
                     ((MainWindow)desktop.MainWindow).Opened += (sender, _) => ConnectLinks((MainWindow)sender!);
                 }
             }

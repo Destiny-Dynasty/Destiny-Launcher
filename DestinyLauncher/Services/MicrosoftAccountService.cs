@@ -63,10 +63,12 @@ internal sealed class MicrosoftAccountService
         => AuthenticateAsync(null, web, null, progress, cancel);
     internal Task<MSession> SignInAsync(IWebUI web, string redirectUri, IProgress<string>? progress, CancellationToken cancel)
         => AuthenticateAsync(null, web, redirectUri, progress, cancel);
+    internal Task<MSession> SignInWithBrowserAsync(Action<string> showCode, IProgress<string>? progress, CancellationToken cancel)
+        => AuthenticateAsync(null, null, null, progress, cancel, showCode);
     internal Task<MSession> RefreshAsync(string id, IProgress<string>? progress, CancellationToken cancel)
         => AuthenticateAsync(id, null, null, progress, cancel);
 
-    private async Task<MSession> AuthenticateAsync(string? id, IWebUI? web, string? redirectUri, IProgress<string>? progress, CancellationToken cancel)
+    private async Task<MSession> AuthenticateAsync(string? id, IWebUI? web, string? redirectUri, IProgress<string>? progress, CancellationToken cancel, Action<string>? showCode = null)
     {
         await _gate.WaitAsync(cancel);
         try
@@ -80,12 +82,23 @@ internal sealed class MicrosoftAccountService
             var handler = new JELoginHandlerBuilder().WithAccountManager(manager).WithHttpClient(_http).Build();
             var account = id is null ? manager.NewAccount() : manager.GetAccounts().GetAccount(id);
             var auth = handler.CreateAuthenticator(account, deadline.Token);
-            progress?.Report(web is not null ? "Inicia sesión con Microsoft…" : "Renovando sesión de Microsoft…");
-            if (web is not null)
+            if (showCode is not null)
+            {
+                var response = await MicrosoftDeviceLogin.RequestAsync(_http, showCode, deadline.Token);
+                progress?.Report("Verificando tu cuenta de Minecraft…");
+                auth.AddForceMicrosoftOAuthForJE(oauth => oauth.FromMicrosoftOAuthResponse(response));
+            }
+            else if (web is not null)
+            {
+                progress?.Report("Inicia sesión con Microsoft…");
                 auth.AddForceMicrosoftOAuthForJE(oauth => oauth.Interactive(builder => builder.WithWebUI(web),
                     new CodeFlowAuthorizationParameter { Prompt = "select_account", State = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), RedirectUri = redirectUri }));
+            }
             else
+            {
+                progress?.Report("Renovando sesión de Microsoft…");
                 auth.AddForceMicrosoftOAuthForJE(oauth => oauth.Silent());
+            }
             // Explicit SISU: never silently fall back to Basic, offline or a custom client ID.
             auth.AddForceXboxAuthForJE(xbox => xbox.Sisu(XboxGameTitles.MinecraftJava));
             auth.AddForceJEAuthenticator(je => je.WithGameOwnershipChecker().Build());

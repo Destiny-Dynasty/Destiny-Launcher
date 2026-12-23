@@ -6,13 +6,15 @@ using XboxAuthNet.OAuth.CodeFlow;
 
 namespace DestinyLauncher.Services;
 
-public sealed record PackCatalogEntry(PackEdition Edition, string Name, string Version, string MinecraftVersion, int JavaVersion);
+public sealed record PackCatalogEntry(PackEdition Edition, string Name, string Version, string MinecraftVersion, int JavaVersion)
+{
+    internal PackUpdateCheck? Check { get; init; }
+}
 public sealed record LauncherAccountProfile(string Id, string Username);
 
 /// <summary>Linux entry point for shared launcher settings and the public pack catalog.</summary>
 public sealed class LinuxLauncherService : IDisposable
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly ConfigService _config;
     private readonly GitHubPackUpdater _packUpdater;
     private readonly DataPackageService _dataPackages;
@@ -24,6 +26,7 @@ public sealed class LinuxLauncherService : IDisposable
 
     public LauncherPaths Paths => _paths;
     public LauncherConfig Settings => _settings;
+    public bool StaffVisible => StaffAllowed || !string.IsNullOrEmpty(_config.InstalledVersion("destiny-staff"));
     public bool StaffAllowed { get; private set; }
 
     public LinuxLauncherService(string? dataRoot = null) : this(dataRoot, null) { }
@@ -44,43 +47,56 @@ public sealed class LinuxLauncherService : IDisposable
         _microsoft = new MicrosoftAccountService(_paths, _ => new LinuxSecretServiceStorage(scope: _paths.Root));
     }
 
+    internal IReadOnlyDictionary<PackEdition, Exception> CatalogErrors { get; private set; } = new Dictionary<PackEdition, Exception>();
+
+    internal static bool CanPlayInstalled(Exception? error) => error is null or OperationCanceledException
+        or HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError };
+
+    internal string InstalledVersion(PackEdition edition) => _config.InstalledVersion(edition switch
+    {
+        PackEdition.DestinyLite => "destiny-lite",
+        PackEdition.DestinyStaff => "destiny-staff",
+        _ => "destiny"
+    });
+
     public async Task<IReadOnlyList<PackCatalogEntry>> RefreshCatalogAsync(CancellationToken cancellationToken = default)
     {
-        var packs = new List<(PackEdition Edition, PackDefinition Pack)>
+        // One unreachable edition must not make all other editions unavailable.
+        var editions = new List<PackEdition> { PackEdition.Destiny, PackEdition.DestinyLite };
+        if (StaffVisible) editions.Add(PackEdition.DestinyStaff);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var results = await Task.WhenAll(editions.Select(async edition =>
         {
-            (PackEdition.Destiny, new PackDefinition()),
-            (PackEdition.DestinyLite, new PackDefinition { Name = "Destiny Lite", Slug = "destiny-lite" })
-        };
-        if (StaffAllowed) packs.Add((PackEdition.DestinyStaff, new PackDefinition { Name = "Destiny Staff", Slug = "destiny-staff" }));
-        var entries = new List<PackCatalogEntry>(packs.Count);
-        foreach (var (edition, pack) in packs)
-        {
-            using var response = await Http.GetAsync(pack.ManifestUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var manifest = await JsonSerializer.DeserializeAsync<PackManifest>(stream,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken)
-                ?? throw new InvalidDataException($"El manifiesto de {pack.Name} está vacío.");
-            if (!string.Equals(manifest.PackId, pack.Slug, StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(manifest.Version)
-                || manifest.JavaVersion is < 17 or > 99)
-                throw new InvalidDataException($"El manifiesto público de {pack.Name} no es válido.");
-            entries.Add(new PackCatalogEntry(edition, pack.Name, manifest.Version, manifest.MinecraftVersion, manifest.JavaVersion));
-        }
-        return entries;
+            var pack = GetPack(edition);
+            try
+            {
+                var manifest = await _packUpdater.ReadManifestAsync(pack, deadline.Token);
+                return (edition, entry: (PackCatalogEntry?)new PackCatalogEntry(edition, pack.Name, manifest.Version,
+                    manifest.MinecraftVersion, manifest.JavaVersion) { Check = new PackUpdateCheck(manifest, [], [], []) }, error: (Exception?)null);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                return (edition, entry: (PackCatalogEntry?)null, error: (Exception?)ex);
+            }
+        }));
+        cancellationToken.ThrowIfCancellationRequested();
+        CatalogErrors = results.Where(r => r.entry is null).ToDictionary(r => r.edition, r => r.error!);
+        return results.Where(r => r.entry is not null).Select(r => r.entry!).ToArray();
     }
 
     public void SelectEdition(PackEdition edition)
     {
-        if (edition is not (PackEdition.Destiny or PackEdition.DestinyLite) && !(edition == PackEdition.DestinyStaff && StaffAllowed))
+        if (edition is not (PackEdition.Destiny or PackEdition.DestinyLite) && !(edition == PackEdition.DestinyStaff && StaffVisible))
             throw new ArgumentOutOfRangeException(nameof(edition), "Esta compilación solo muestra las variantes públicas.");
-        _settings.SelectedEdition = edition;
-        _config.Save(_settings);
+        var next = CopySettings();
+        next.SelectedEdition = edition;
+        ApplySettings(next);
     }
     public void SetStaffAccess(bool allowed)
     {
         StaffAllowed = allowed;
-        if (!allowed && _settings.SelectedEdition == PackEdition.DestinyStaff) { _settings.SelectedEdition = PackEdition.Destiny; _config.Save(_settings); }
+        if (!StaffVisible && _settings.SelectedEdition == PackEdition.DestinyStaff) { _settings.SelectedEdition = PackEdition.Destiny; _config.Save(_settings); }
     }
 
     public IReadOnlyList<LauncherAccountProfile> MicrosoftProfiles()
@@ -114,12 +130,41 @@ public sealed class LinuxLauncherService : IDisposable
         _config.Save(_settings);
     }
 
-    public void SetInstallDirectory(string? path) => _paths.SetInstallDirectory(path);
+    public void SetInstallDirectory(string? path)
+    {
+        _paths.SetInstallDirectory(path);
+        SetStaffAccess(StaffAllowed);
+    }
 
-    public void RegisterExistingInstallations() => _installations.RegisterConfigured(_settings.InstallDirectory);
-    public void RemoveInstance(string slug) => _installations.RemoveInstance(_paths.Instance(slug));
+    public void RegisterExistingInstallations() => _installations.RegisterConfigured(_settings.InstallDirectory, StaffVisible);
+    public void RemoveInstance(string slug)
+    {
+        _installations.RemoveInstance(_paths.Instance(slug));
+        if (slug == "destiny-staff") SetStaffAccess(StaffAllowed);
+    }
 
     public void SaveSettings() => _config.Save(_settings);
+
+    internal LauncherConfig CopySettings() =>
+        JsonSerializer.Deserialize<LauncherConfig>(JsonSerializer.Serialize(_settings))!;
+
+    internal void ApplySettings(LauncherConfig settings)
+    {
+        var previousPath = _paths.InstallDirectory;
+        _paths.SetInstallDirectory(settings.InstallDirectory);
+        try
+        {
+            if (settings.SelectedEdition == PackEdition.DestinyStaff && !StaffVisible)
+                settings.SelectedEdition = PackEdition.Destiny;
+            _config.Save(settings);
+            _settings = settings;
+        }
+        catch
+        {
+            _paths.SetInstallDirectory(previousPath);
+            throw;
+        }
+    }
 
     public async Task RepairPackAsync(PackEdition edition, bool removeThirdPartyMods,
         IProgress<(string status, double value)>? progress = null, CancellationToken cancellationToken = default)
@@ -135,11 +180,65 @@ public sealed class LinuxLauncherService : IDisposable
     {
         var pack = GetPack(edition);
         var manifest = await _packUpdater.ReadManifestAsync(pack, cancellationToken);
-        var update = await _packUpdater.PrepareForPlayAsync(pack, manifest, _config.InstalledVersion(pack.Slug), progress, cancellationToken);
-        await _packUpdater.ApplyAsync(pack, update, progress, cancellationToken);
-        _config.SaveInstalled(pack.Slug, manifest.Version, manifest.JavaVersion);
+        return await CommitPackAsync(pack, manifest, progress, cancellationToken);
+    }
+
+    private async Task<PackUpdateCheck> CommitPackAsync(PackDefinition pack, PackManifest manifest,
+        IProgress<(string status, double value)>? progress, CancellationToken cancellationToken)
+    {
+        var installed = _config.InstalledVersion(pack.Slug);
+        var update = await _packUpdater.PrepareForPlayAsync(pack, manifest, installed, progress, cancellationToken);
+        if (installed != manifest.Version || update.HasChanges)
+        {
+            await _packUpdater.ApplyAsync(pack, update, progress, cancellationToken);
+            // Complete registration after a successful commit, even if launch was cancelled meanwhile.
+            if (string.IsNullOrWhiteSpace(installed))
+                await MinecraftService.InitializeNewInstanceAsync(_paths.GameDirectory, CancellationToken.None);
+            _config.SaveInstalled(pack.Slug, manifest.Version, manifest.JavaVersion);
+        }
         _installations.Register(_paths.Instance(pack.Slug), restoreMissingMarker: true);
         return update;
+    }
+
+    internal async Task<PackManifest?> PreparePackForPlayAsync(PackDefinition pack,
+        IProgress<(string status, double value)> progress, CancellationToken cancellationToken)
+    {
+        var installed = _config.InstalledVersion(pack.Slug);
+        var available = !string.IsNullOrWhiteSpace(installed);
+        PackManifest? manifest = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try { manifest = await _packUpdater.ReadManifestAsync(pack, timeout.Token); }
+        catch (HttpRequestException ex) when (available && CanPlayInstalled(ex))
+        {
+            _log.Info($"Manifest unavailable, using local {pack.Slug} {installed}.");
+        }
+        catch (OperationCanceledException) when (available && !cancellationToken.IsCancellationRequested)
+        {
+            _log.Info($"Manifest timeout, using local {pack.Slug} {installed}.");
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (manifest is not null) await CommitPackAsync(pack, manifest, progress, cancellationToken);
+        pack.Version = manifest?.Version ?? installed;
+        pack.JavaVersion = manifest?.JavaVersion ?? _config.InstalledJavaVersion(pack.Slug);
+        return manifest;
+    }
+
+    internal async Task<PackManifest> InstallGameAsync(PackEdition edition,
+        IProgress<(string status, double value)> progress, CancellationToken token)
+    {
+        if (edition == PackEdition.DestinyStaff && !StaffAllowed)
+            throw new UnauthorizedAccessException(StaffLaunch.Denial(true, true));
+        var pack = GetPack(edition);
+        var manifest = await _packUpdater.ReadManifestAsync(pack, token);
+        await new MinecraftService(_paths, _log).InstallRuntimeAsync(manifest, progress, token);
+        await CommitPackAsync(pack, manifest, progress, token);
+        _settings.MinecraftVersion = manifest.MinecraftVersion;
+        _settings.FabricLoaderVersion = manifest.FabricLoaderVersion;
+        _config.Save(_settings);
+        await DownloadMapAsync(edition, manifest.DataPackages, progress, token);
+        token.ThrowIfCancellationRequested();
+        return manifest;
     }
 
     public async Task<MinecraftGameSession> LaunchOfflineAsync(PackEdition edition, string playerName,
@@ -158,20 +257,22 @@ public sealed class LinuxLauncherService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(_settings.MicrosoftAccountId))
             throw new InvalidOperationException("Inicia sesión con Microsoft antes de jugar con una cuenta premium.");
-        var session = await _microsoft.RefreshAsync(_settings.MicrosoftAccountId, null, cancellationToken);
+        MSession session;
+        try { session = await _microsoft.RefreshAsync(_settings.MicrosoftAccountId, null, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { throw new InvalidOperationException(MicrosoftAccountService.FriendlyError(ex), ex); }
         return await LaunchCoreAsync(edition, session.Username!, session, progress, cancellationToken);
     }
 
     private async Task<MinecraftGameSession> LaunchCoreAsync(PackEdition edition, string playerName, MSession? session,
         IProgress<(string status, double value)> progress, CancellationToken cancellationToken)
     {
-        var instance = _paths.Instance(GetPack(edition).Slug);
-        await MinecraftService.InitializeNewInstanceAsync(_paths.GameDirectory, cancellationToken);
-        var update = await InstallOrUpdatePackAsync(edition, progress, cancellationToken);
-        await DownloadMapAsync(edition, update.Manifest.DataPackages, progress, cancellationToken);
+        if (edition == PackEdition.DestinyStaff && !StaffAllowed)
+            throw new UnauthorizedAccessException(StaffLaunch.Denial(true, true));
         var pack = GetPack(edition);
-        pack.Version = update.Manifest.Version;
-        pack.JavaVersion = update.Manifest.JavaVersion;
+        var manifest = await PreparePackForPlayAsync(pack, progress, cancellationToken);
+        await DownloadMapAsync(edition, manifest?.DataPackages, progress, cancellationToken);
+        await LaunchControl.CheckpointAsync(progress, cancellationToken);
         var config = new LauncherConfig
         {
             PlayerName = playerName,
@@ -180,13 +281,13 @@ public sealed class LinuxLauncherService : IDisposable
             InstallDirectory = _settings.InstallDirectory,
             RamGb = _settings.RamGb,
             JavaArguments = _settings.JavaArguments,
-            AutoJoinServer = session is null ? false : _settings.AutoJoinServer,
+            AutoJoinServer = _settings.AutoJoinServer,
             DiscordRichPresence = _settings.DiscordRichPresence,
             WindowMode = _settings.WindowMode,
             GameWidth = _settings.GameWidth,
             GameHeight = _settings.GameHeight,
-            MinecraftVersion = update.Manifest.MinecraftVersion,
-            FabricLoaderVersion = update.Manifest.FabricLoaderVersion
+            MinecraftVersion = manifest?.MinecraftVersion ?? _settings.MinecraftVersion,
+            FabricLoaderVersion = manifest?.FabricLoaderVersion ?? _settings.FabricLoaderVersion
         };
         _settings.PlayerName = playerName;
         _config.Save(_settings);
@@ -224,7 +325,7 @@ public sealed class LinuxLauncherService : IDisposable
     {
         PackEdition.Destiny => new PackDefinition(),
         PackEdition.DestinyLite => new PackDefinition { Name = "Destiny Lite", Slug = "destiny-lite" },
-        PackEdition.DestinyStaff when StaffAllowed => new PackDefinition { Name = "Destiny Staff", Slug = "destiny-staff" },
+        PackEdition.DestinyStaff when StaffVisible => new PackDefinition { Name = "Destiny Staff", Slug = "destiny-staff" },
         _ => throw new ArgumentOutOfRangeException(nameof(edition), "Esta compilación solo muestra las variantes públicas.")
     };
 

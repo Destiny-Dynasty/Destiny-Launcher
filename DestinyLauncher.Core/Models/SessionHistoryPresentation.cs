@@ -3,7 +3,7 @@ using DestinyLauncher.Services;
 
 namespace DestinyLauncher.Models;
 
-internal sealed class SessionHistoryPresentation(LocalSessions.Summary summary, string? player)
+internal sealed class SessionHistoryPresentation(LocalSessions.Summary summary, string? player, Func<PackEdition, object?> emblem, bool staffAllowed)
 {
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-CO");
 
@@ -28,28 +28,22 @@ internal sealed class SessionHistoryPresentation(LocalSessions.Summary summary, 
     public string Dial => ClockDial;
     public string Hands => ClockHands;
     public bool IsEmpty => History.Length == 0;
-    public SessionHistoryRow[] History { get; } = summary.History.Select(session => new SessionHistoryRow(session,
-        session.Started.ToLocalTime().ToString("d/M/yyyy · h:mm tt", Spanish))).ToArray();
+    public SessionHistoryRow[] History { get; } = summary.History
+        .Where(session => staffAllowed || !string.Equals(session.Edition, "Destiny Staff", StringComparison.OrdinalIgnoreCase))
+        .Select(session => new SessionHistoryRow(session,
+        session.Started.ToLocalTime().ToString("d/M/yyyy · h:mm tt", Spanish), emblem(session.Edition switch
+        {
+            "Destiny Lite" => PackEdition.DestinyLite,
+            "Destiny Staff" => PackEdition.DestinyStaff,
+            _ => PackEdition.Destiny
+        }))).ToArray();
 }
 
-internal sealed record SessionHistoryRow(LocalSessions.Session Session, string Date)
+internal sealed record SessionHistoryRow(LocalSessions.Session Session, string Date, object? Emblem)
 {
     public string Edition => Session.Edition;
     public string Duration => LocalSessions.Duration(Session.Seconds);
     public string Status => Session.ExitCode is { } code && code != 0 ? $"{Session.Result} ({code})" : Session.Result;
-    public bool UseEmblem => Edition is not ("Destiny Lite" or "Destiny Staff");
-    public string EditionIcon => Edition switch
-    {
-        "Destiny Lite" => "M3 22 L7 18 C7 8 12 6 21 2 C21 13 17 19 8 19 L4 23 Z",
-        "Destiny Staff" => "M12 2 L21 5 V11 C21 17 17 20 12 23 C7 20 3 17 3 11 V5 Z",
-        _ => "M0 0"
-    };
-    public string EditionDetail => Edition switch
-    {
-        "Destiny Lite" => "M7 19 C10 14 14 11 19 5 M11 14 L11 10 M13 13 L17 13",
-        "Destiny Staff" => "M12 6 L14 10 L18 11 L15 14 L15.5 18 L12 16 L8.5 18 L9 14 L6 11 L10 10 Z",
-        _ => "M0 0"
-    };
     public string StatusIcon => Session.Result switch
     {
         "Completado" => "M3 8 L6.5 11.5 L13 4.5",

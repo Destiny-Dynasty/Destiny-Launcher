@@ -8,7 +8,7 @@ public sealed class MemoryPolicy
     private const long GiB = 1024L * 1024 * 1024;
     public static MemoryPolicy System { get; } = new(ReadSystemBytes());
     public long TotalBytes { get; }
-    public int MaximumGb => (int)Math.Min(1024, TotalBytes / (double)GiB * 0.8);
+    public int MaximumGb => (int)Math.Min(int.MaxValue / 1024, TotalBytes / GiB);
     public int DefaultGb => Math.Clamp((int)(TotalBytes / (double)GiB * 0.4), 1, Math.Max(1, MaximumGb));
     public MemoryPolicy(long totalBytes)
     {
@@ -16,7 +16,10 @@ public sealed class MemoryPolicy
         TotalBytes = totalBytes;
     }
     public int Normalize(int requested) => Math.Clamp(requested, 1, Math.Max(1, MaximumGb));
-    public string Warning => $"Máximo {MaximumGb} GB: no puedes asignar más del 80 % de la RAM del equipo.";
+    public string Warning => $"Este equipo admite un máximo de {MaximumGb} GB de RAM para el juego.";
+    public bool IsHighAllocation(int gb) => gb > 0 && gb <= MaximumGb && gb * (double)GiB / TotalBytes >= 0.70;
+    public const string HighAllocationTitle = "Asignación de RAM no recomendada";
+    public const string HighAllocationHint = "Has asignado el 70 % o más de la RAM a Minecraft. Deja memoria libre para el sistema operativo y otras aplicaciones para evitar bloqueos.";
     public void Validate(int requested)
     {
         if (requested < 1 || requested > MaximumGb) throw new InvalidOperationException(Warning);

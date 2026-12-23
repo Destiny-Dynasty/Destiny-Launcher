@@ -127,7 +127,7 @@ public partial class App : Application
             {
                 launcher.PrepareForIntro();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                if (!await intro.PlayAsync())
+                if (!await intro.PlayAsync(launcher.IntroSoundEnabled))
                 {
                     launcher.Close();
                     Shutdown();
@@ -136,7 +136,12 @@ public partial class App : Application
             }
 
             ShutdownMode = ShutdownMode.OnMainWindowClose;
-            launcher.Show();
+            if (intro is null) launcher.Show();
+            else
+            {
+                await intro.RevealAsync(launcher);
+                if (!launcher.IsVisible) { Shutdown(); return; }
+            }
 #if PORTABLE_TEST
             if (intro is not null)
             {

@@ -54,9 +54,50 @@ internal static partial class Program
         var uri = new Uri(api.CreateAuthorizeCodeUrl(new CodeFlowAuthorizationParameter { State = new string('a', 64), Prompt = "select_account" }));
         try { await web.DisplayDialogAndInterceptUri(uri, new ProbeChecker(), cancel.Token); }
         catch (OperationCanceledException) { }
-        finally { owner.Close(); }
+        using var fixture = new System.Net.Http.HttpClient(new BrowserFixture());
+        var service = new MicrosoftAccountService(paths, file => new ProtectedMicrosoftStorage(file), fixture);
+        string? link = null;
+        var dialog = new MicrosoftSignInDialog(service, paths, url => link = url) { Owner = owner };
+        dialog.Show();
+        try
+        {
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            Window? page = null;
+            while (timeout.Elapsed.TotalSeconds < 20)
+            {
+                page = dialog.OwnedWindows.Cast<Window>().FirstOrDefault();
+                if (page is not null && Descendants<TextBlock>(page).Any(t => t.Text.StartsWith("https://"))) break;
+                await Task.Delay(100);
+            }
+            Assert(page is not null && Descendants<TextBlock>(page).Any(t => t.Text.StartsWith("https://") && !t.Text.Contains('?')),
+                "Embedded sign-in shows the current origin without OAuth query parameters");
+            Capture(page!, "origen");
+            Descendants<Button>(page!).Single(b => Equals(b.Content, "Abrir en el navegador")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            for (int i = 0; i < 50 && link is null; i++) await Task.Delay(100);
+            await Idle();
+            Capture(dialog, "codigo");
+            Assert(link == "https://www.microsoft.com/link" && Descendants<TextBlock>(dialog).Any(t => t.Text == "TEST1234"),
+                "Switching closes the integrated page and opens only the verification URL");
+        }
+        finally { dialog.Close(); owner.Close(); }
+        await Idle();
         Assert(loaded, "The installed WebView2 runtime initializes InPrivate and loads the real Microsoft sign-in page");
         Assert(!File.Exists(Path.Combine(paths.Root, "microsoft-accounts.bin")), "Loading and canceling the Microsoft page creates no saved identity");
+    }
+    private sealed class BrowserFixture : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri?.AbsoluteUri != "https://login.live.com/oauth20_connect.srf") throw new InvalidOperationException();
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage
+            {
+                Content = new System.Net.Http.StringContent(System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    verification_uri = "https://www.microsoft.com/link", device_code = "fixture-private",
+                    user_code = "TEST1234", expires_in = 60, interval = 5
+                }))
+            });
+        }
     }
     private sealed class ProbeChecker : ICodeFlowUrlChecker
     {

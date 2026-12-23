@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         var body = new StackPanel { Margin = new Thickness(26, 22, 26, 20) };
         body.Children.Add(new TextBlock
         {
-            Text = LauncherLinks.GameRunningMessage, FontSize = 14, Foreground = Brush("#B3AC9E"), TextWrapping = TextWrapping.Wrap
+            Text = LauncherLinks.GameRunningMessage, FontSize = 14, Foreground = Brush("#BDC2CD"), TextWrapping = TextWrapping.Wrap
         });
         var dialog = CreateDialog(LauncherLinks.GameRunningTitle, body, 476, 204, LauncherLinks.WarningGlyph);
         dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -98,9 +98,11 @@ public sealed partial class MainWindow
     private void PreviewLaunchDownload()
     {
         SetBusy(true, "Descargando mapa");
+        CancelDownloadButton.IsVisible = PauseDownloadButton.IsVisible = true;
         _launchDownload = new LaunchDownloadInfo();
         _launchDownload.Update("Descargando mapa · 0/524288000 bytes", 0);
         const string progress = "Descargando mapa · 209715200/524288000 bytes";
+        PrimaryLabel.Text = LauncherPresentation.ProgressAction(progress);
         var detail = _launchDownload.Update(progress, 30);
         RenderLaunchSteps(_launchDownload.Steps);
         SetStatus(LauncherPresentation.ProgressStatus(progress), detail);
@@ -113,7 +115,7 @@ public sealed partial class MainWindow
         var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
         var width = screen is null ? 760 : Math.Min(760, screen.WorkingArea.Width / screen.Scaling - 24);
         var height = screen is null ? 540 : Math.Min(540, screen.WorkingArea.Height / screen.Scaling - 24);
-        var view = new SessionHistoryView { DataContext = new SessionHistoryPresentation(summary, player), Tag = _smallEmblem };
+        var view = new SessionHistoryView { DataContext = new SessionHistoryPresentation(summary, player, EditionEmblem, _launcher.StaffVisible) };
         return CreateDialog("Tiempo de juego", view, width, height, SessionHistoryPresentation.ClockIcon);
     }
 }

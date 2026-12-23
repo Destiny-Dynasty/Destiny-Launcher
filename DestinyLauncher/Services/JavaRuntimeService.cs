@@ -82,6 +82,7 @@ internal sealed class JavaRuntimeService(LauncherPaths paths, AppLogger log, Htt
                         var lastProgress = Environment.TickCount64;
                         while ((read = await source.ReadAsync(buffer, token)) > 0)
                         {
+                            await LaunchControl.CheckpointAsync(progress, token);
                             total += read;
                             if (total > size) throw new InvalidDataException("La descarga de Java supera el tamaño esperado.");
                             checksum.AppendData(buffer, 0, read);
@@ -95,6 +96,7 @@ internal sealed class JavaRuntimeService(LauncherPaths paths, AppLogger log, Htt
                         if (total != size || !Convert.ToHexString(checksum.GetHashAndReset()).Equals(hash, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidDataException("Java está incompleto o su checksum no coincide. Vuelve a intentarlo.");
                     }
+                    await LaunchControl.CheckpointAsync(progress, token);
                     progress.Report(($"Preparando Java {major}", .73));
                     stage = Path.Combine(root, ".extract-" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(stage);
@@ -105,6 +107,7 @@ internal sealed class JavaRuntimeService(LauncherPaths paths, AppLogger log, Htt
                     // Immutable version directories keep the working runtime intact until activation.
                     var directoryName = hash.ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N")[..8];
                     var destination = Path.Combine(root, directoryName);
+                    token.ThrowIfCancellationRequested();
                     Directory.Move(homes[0], destination);
                     active = new Runtime(hash, directoryName, DateTime.UtcNow);
                     log.Info($"Installed Temurin Java {major}: {destination}");
@@ -113,7 +116,7 @@ internal sealed class JavaRuntimeService(LauncherPaths paths, AppLogger log, Htt
                 var temporary = marker + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(active), token);
+                    await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(active), CancellationToken.None);
                     InstallationDataService.RejectLinks(marker);
                     File.Move(temporary, marker, true);
                 }
@@ -277,6 +280,6 @@ internal sealed class JavaRuntimeService(LauncherPaths paths, AppLogger log, Htt
             var output = await stderr + await stdout;
             if (process.ExitCode != 0 || !output.Contains($"version \"{major}.")) throw new InvalidDataException("La versión de Java descargada no funciona correctamente.");
         }
-        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        finally { await MinecraftGameSession.StopStartupAsync(process); }
     }
 }

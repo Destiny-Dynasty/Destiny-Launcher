@@ -1,0 +1,77 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="DestinyLauncher.Linux.SetupWindow" Title="Instalar Destiny Launcher"
+        Icon="avares://DestinyLauncher.Linux/Assets/destiny-launcher.ico"
+        WindowDecorations="None" CanResize="False" WindowStartupLocation="CenterScreen"
+        Background="#0D1016" Foreground="#F9F4EB" Width="840" Height="520">
+  <Viewbox Stretch="Uniform">
+    <Grid Width="840" Height="520">
+      <Grid PointerPressed="Drag">
+        <Image Source="avares://DestinyLauncher.Linux/Assets/Video/reino-poster.jpg" Stretch="UniformToFill"/>
+        <Border>
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+              <GradientStop Color="#F4080C13"/><GradientStop Offset=".27" Color="#E1080C13"/>
+              <GradientStop Offset=".45" Color="#9F080C13"/><GradientStop Offset=".72" Color="#06080C13"/>
+              <GradientStop Offset="1" Color="#18080C13"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+        <Border>
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+              <GradientStop Color="#9C080C13"/><GradientStop Offset=".18" Color="#14080C13"/>
+              <GradientStop Offset=".45" Color="#08080C13"/><GradientStop Offset=".78" Color="#67080C13"/>
+              <GradientStop Offset="1" Color="#EF080C13"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+        <Image Source="avares://DestinyLauncher.Linux/Assets/Brand/destiny-dynasty.png"
+               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="82,68,0,0" Width="246" Height="188"/>
+      </Grid>
+      <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Orientation="Horizontal">
+        <Button Classes="chrome" Content="─" Click="Minimize" AutomationProperties.Name="Minimizar"/>
+        <Button x:Name="ExitButton" Classes="chrome close" Content="×" FontSize="22" Click="Exit" AutomationProperties.Name="Cerrar"/>
+      </StackPanel>
+      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="64,292,0,0" Width="282" Spacing="12">
+        <Button x:Name="ActionButton" Click="Proceed" Background="Transparent" BorderThickness="0" Padding="0"
+                HorizontalContentAlignment="Stretch" Height="56" AutomationProperties.Name="Instalar Destiny Launcher">
+          <Button.Styles>
+            <Style Selector="Button:pointerover /template/ Border#Surface"><Setter Property="Background" Value="Transparent"/></Style>
+            <Style Selector="Button:pointerover Path"><Setter Property="Opacity" Value=".89"/></Style>
+          </Button.Styles>
+          <Grid>
+            <Path Data="M9 1 H273 L281 9 V47 L273 55 H9 L1 47 V9Z" Stroke="#F8E99F">
+              <Path.Fill>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                  <GradientStop Color="#EBD97F"/><GradientStop Offset=".54" Color="#DFB750"/><GradientStop Offset="1" Color="#C89525"/>
+                </LinearGradientBrush>
+              </Path.Fill>
+            </Path>
+            <Path Stroke="#866424" Data="M11 5 H271 L277 11 V45 L271 51 H11 L5 45 V11Z"/>
+            <Path Fill="#866424" Data="M19 22 l5 6 -5 6 -5 -6 Z M263 22 l5 6 -5 6 -5 -6 Z"/>
+            <TextBlock x:Name="ActionText" Text="Instalar launcher" FontSize="16" FontWeight="Bold" Foreground="#27190E"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+        </Button>
+        <TextBlock x:Name="Message" Text="Linux solicitará autorización para instalar el launcher y sus dependencias."
+                   TextWrapping="Wrap" TextAlignment="Center" Foreground="#E6E5E0" LineHeight="19"/>
+        <ProgressBar x:Name="Busy" IsVisible="False" Height="6" Foreground="#DFB750" Background="#363C47"/>
+        <Button x:Name="DetailsButton" IsVisible="False" Content="Ver detalles" Click="Details" Classes="dialog"/>
+      </StackPanel>
+      <Grid Margin="32,0,32,25" VerticalAlignment="Bottom">
+        <TextBlock x:Name="VersionText" FontSize="11" Foreground="#C0C2CA"/>
+        <TextBlock Text="Español" FontSize="12" Foreground="#C0C2CA" HorizontalAlignment="Right"/>
+      </Grid>
+      <Border x:Name="DetailPanel" IsVisible="False" Background="#B0080C13">
+        <Border Width="620" Padding="26" Background="#171B23" CornerRadius="10" BorderBrush="#363C47" BorderThickness="1"
+                VerticalAlignment="Center">
+          <StackPanel Spacing="16">
+            <TextBlock Text="Detalles de la instalación" FontSize="20"/>
+            <TextBox x:Name="Log" Height="210" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"/>
+            <Button Content="Volver" Classes="dialog" HorizontalAlignment="Right" Click="Details"/>
+          </StackPanel>
+        </Border>
+      </Border>
+    </Grid>
+  </Viewbox>
+</Window>

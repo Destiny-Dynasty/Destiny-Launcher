@@ -70,7 +70,11 @@ internal static partial class Program
                 list.SelectedItem = manager.Editor.Rows.Single(r => r.MicrosoftId == originalMicrosoft[0].Id);
                 Descendants<Button>(manager.Editor).Single(b => Equals(b.Content, "Eliminar")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Assert(discarded.Count == 0 && originalMicrosoft.Length == 1, "Deleting a pre-existing Microsoft row does not sign it out before Save");
-                await Idle(); Capture(manager, "accounts-manager");
+                await Idle();
+                Assert(Descendants<TextBlock>(manager).Count(t => t.IsVisible && t.Text == "En uso") == 1,
+                    "The current account stays marked while a different draft row is selected");
+                Assert(Descendants<TextBlock>(manager).Any(t => t.Text == "4 cuentas"), "Draft count reflects additions and removals");
+                Capture(manager, "accounts-manager");
                 var beforeCancel = manager.Editor.Rows.Count;
                 var cancelChoice = manager.Dispatcher.InvokeAsync(() =>
                 {
